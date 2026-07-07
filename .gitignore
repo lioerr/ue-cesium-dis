@@ -1,0 +1,28 @@
+# Unreal generated files
+Binaries/
+DerivedDataCache/
+Intermediate/
+Saved/
+
+# IDE files
+.vs/
+*.VC.db
+*.VC.opendb
+*.sln.DotSettings.user
+
+# Local workflow state
+.superpowers/
+
+# Local/editor secrets
+Config/DefaultEngine.ini
+
+# Cesium runtime cache
+cesium-request-cache.sqlite
+cesium-request-cache.sqlite-shm
+cesium-request-cache.sqlite-wal
+
+# Logs and temporary files
+*.log
+*.tmp
+__pycache__/
+*.pyc

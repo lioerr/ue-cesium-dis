@@ -1,0 +1,280 @@
+#include "CesiumDISEntityActor.h"
+
+#include "CesiumDISReceiveComponent.h"
+#include "CesiumDISStateConverter.h"
+#include "CesiumDISTrailComponent.h"
+#include "CesiumGlobeAnchorComponent.h"
+#include "Camera/CameraComponent.h"
+#include "Components/StaticMeshComponent.h"
+#include "Components/TextRenderComponent.h"
+#include "Engine/StaticMesh.h"
+#include "GameFramework/SpringArmComponent.h"
+#include "UObject/ConstructorHelpers.h"
+
+ACesiumDISEntityActor::ACesiumDISEntityActor()
+{
+	PrimaryActorTick.bCanEverTick = true;
+
+	Root = CreateDefaultSubobject<USceneComponent>(TEXT("Root"));
+	SetRootComponent(Root);
+
+	Mesh = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("Mesh"));
+	Mesh->SetupAttachment(Root);
+	Mesh->SetRelativeScale3D(FVector(120.0f, 60.0f, 30.0f));
+
+	static ConstructorHelpers::FObjectFinder<UStaticMesh> ConeMesh(TEXT("/Engine/BasicShapes/Cone.Cone"));
+	if (ConeMesh.Succeeded())
+	{
+		Mesh->SetStaticMesh(ConeMesh.Object);
+	}
+
+	Label = CreateDefaultSubobject<UTextRenderComponent>(TEXT("Label"));
+	Label->SetupAttachment(Root);
+	Label->SetHorizontalAlignment(EHTA_Center);
+	Label->SetWorldSize(90.0f);
+
+	GlobeAnchor = CreateDefaultSubobject<UCesiumGlobeAnchorComponent>(TEXT("CesiumGlobeAnchor"));
+	GlobeAnchor->SetAdjustOrientationForGlobeWhenMoving(true);
+	GlobeAnchor->SetTeleportWhenUpdatingTransform(true);
+
+	CameraBoom = CreateDefaultSubobject<USpringArmComponent>(TEXT("FollowCameraBoom"));
+	CameraBoom->SetupAttachment(Root);
+	CameraBoom->TargetArmLength = CameraOrbitDistance;
+	CameraBoom->SetRelativeRotation(FRotator(CameraOrbitPitchDegrees, CameraOrbitYawDegrees, 0.0f));
+	CameraBoom->bDoCollisionTest = false;
+
+	FollowCamera = CreateDefaultSubobject<UCameraComponent>(TEXT("FollowCamera"));
+	FollowCamera->SetupAttachment(CameraBoom, USpringArmComponent::SocketName);
+
+	ReceiveComponent = CreateDefaultSubobject<UCesiumDISReceiveComponent>(TEXT("DISReceiveState"));
+	TrailComponent = CreateDefaultSubobject<UCesiumDISTrailComponent>(TEXT("DISTrail"));
+}
+
+void ACesiumDISEntityActor::BeginPlay()
+{
+	Super::BeginPlay();
+}
+
+void ACesiumDISEntityActor::EndPlay(const EEndPlayReason::Type EndPlayReason)
+{
+	Super::EndPlay(EndPlayReason);
+}
+
+void ACesiumDISEntityActor::Tick(float DeltaTime)
+{
+	Super::Tick(DeltaTime);
+
+	if (!ReceiveComponent)
+	{
+		return;
+	}
+
+	FEntityStatePDU DeadReckonedPdu;
+	if (ReceiveComponent->ComputeStateForTick(DeltaTime, DeadReckonedPdu))
+	{
+		ApplyStateToCesium(DeadReckonedPdu, false);
+	}
+}
+
+void ACesiumDISEntityActor::InitializeFromEntityState(const FEntityStatePDU& Pdu, const FCesiumDISVisualProfile& InProfile, ECesiumDISMovementMode InMovementMode)
+{
+	EntityID = Pdu.EntityID;
+	Marking = Pdu.Marking.TrimStartAndEnd();
+	ForceID = Pdu.ForceID;
+	VisualProfile = InProfile;
+	MovementMode = InMovementMode;
+	if (ReceiveComponent)
+	{
+		ReceiveComponent->SetMovementMode(MovementMode);
+		ReceiveComponent->SetMaxSingleUpdateMeters(MaxSingleUpdateMeters);
+	}
+
+	ApplyVisualProfile();
+	UpdateLabel();
+	HandleEntityStatePDU(Pdu);
+}
+
+void ACesiumDISEntityActor::HandleEntityStatePDU(const FEntityStatePDU& Pdu)
+{
+	if (ReceiveComponent)
+	{
+		ReceiveComponent->SetEntityState(Pdu);
+	}
+
+	if (MovementMode == ECesiumDISMovementMode::RawPDU)
+	{
+		ApplyStateToCesium(Pdu, true);
+		return;
+	}
+
+	ApplyStateToCesium(Pdu, true);
+}
+
+void ACesiumDISEntityActor::HandleEntityStateUpdatePDU(const FEntityStateUpdatePDU& Pdu)
+{
+	FEntityStatePDU Converted;
+	Converted = Pdu;
+	if (ReceiveComponent)
+	{
+		ReceiveComponent->SetEntityStateUpdate(Pdu);
+	}
+	ApplyStateToCesium(Converted, true);
+}
+
+FCesiumDISEntityHudData ACesiumDISEntityActor::GetHudData(float CurrentWorldTime, float LastUpdateWorldTime) const
+{
+	const float SecondsSinceUpdate = LastUpdateWorldTime >= 0.0f ? FMath::Max(CurrentWorldTime - LastUpdateWorldTime, 0.0f) : -1.0f;
+	const FEntityStatePDU& HudPdu = ReceiveComponent ? ReceiveComponent->GetLastEntityState() : FEntityStatePDU();
+	return FCesiumDISEntityHudData::FromEntityState(HudPdu, SecondsSinceUpdate, MovementMode);
+}
+
+void ACesiumDISEntityActor::ApplyCameraViewMode(ECesiumDISEntityViewMode ViewMode)
+{
+	if (!CameraBoom)
+	{
+		return;
+	}
+
+	switch (ViewMode)
+	{
+	case ECesiumDISEntityViewMode::DirectView:
+		CameraBoom->TargetArmLength = 850.0f;
+		CameraBoom->SetRelativeRotation(FRotator(-8.0f, 0.0f, 0.0f));
+		break;
+	case ECesiumDISEntityViewMode::LocalOrbit:
+		UpdateFollowCameraTransform();
+		break;
+	case ECesiumDISEntityViewMode::WorldOrbit:
+		CameraBoom->TargetArmLength = CameraOrbitDistance;
+		CameraBoom->SetWorldRotation(FRotator(CameraOrbitPitchDegrees, CameraOrbitYawDegrees, 0.0f));
+		break;
+	case ECesiumDISEntityViewMode::FreeFlying:
+		break;
+	}
+}
+
+void ACesiumDISEntityActor::SetVisualizationOptions(bool bInShowLabels, bool bInShowIcons, bool bInShowTrails, int32 MaxTrailPoints)
+{
+	bShowTrails = bInShowTrails;
+	if (Label)
+	{
+		Label->SetVisibility(bInShowLabels);
+	}
+
+	if (TrailComponent)
+	{
+		TrailComponent->SetMaxTrailPoints(MaxTrailPoints);
+		if (!bInShowTrails)
+		{
+			TrailComponent->ClearTrail();
+		}
+	}
+}
+
+void ACesiumDISEntityActor::AddCameraOrbitInput(float YawDelta, float PitchDelta)
+{
+	CameraOrbitYawDegrees += YawDelta;
+	CameraOrbitPitchDegrees = FMath::Clamp(CameraOrbitPitchDegrees + PitchDelta, -85.0f, 10.0f);
+	UpdateFollowCameraTransform();
+}
+
+void ACesiumDISEntityActor::AddCameraZoomInput(float ZoomDelta)
+{
+	CameraOrbitDistance = FMath::Clamp(CameraOrbitDistance + ZoomDelta, 250.0f, 12000.0f);
+	UpdateFollowCameraTransform();
+}
+
+void ACesiumDISEntityActor::UpdateFollowCameraTransform()
+{
+	if (!CameraBoom)
+	{
+		return;
+	}
+
+	CameraBoom->TargetArmLength = CameraOrbitDistance;
+	CameraBoom->SetRelativeRotation(FRotator(CameraOrbitPitchDegrees, CameraOrbitYawDegrees, 0.0f));
+}
+
+void ACesiumDISEntityActor::ApplyVisualProfile()
+{
+	if (VisualProfile.StaticMesh && Mesh)
+	{
+		Mesh->SetStaticMesh(VisualProfile.StaticMesh);
+		bUsingFallbackVisual = false;
+	}
+	else
+	{
+		bUsingFallbackVisual = true;
+	}
+
+	if (Mesh)
+	{
+		Mesh->SetRelativeScale3D(FVector(VisualProfile.Scale));
+	}
+
+	if (Label)
+	{
+		Label->SetRelativeLocation(VisualProfile.LabelOffset);
+	}
+}
+
+void ACesiumDISEntityActor::ApplyStateToCesium(const FEntityStatePDU& Pdu, bool bAllowJumpReset)
+{
+	if (!GlobeAnchor || !FCesiumDISStateConverter::IsValidEntityState(Pdu))
+	{
+		return;
+	}
+
+	if (!bAllowJumpReset && ReceiveComponent && ReceiveComponent->ShouldRejectJump(Pdu.EcefLocation))
+	{
+		return;
+	}
+
+	GlobeAnchor->MoveToEarthCenteredEarthFixedPosition(Pdu.EcefLocation);
+	GlobeAnchor->SetEastSouthUpRotation(FCesiumDISStateConverter::MakeEastSouthUpRotation(Pdu));
+	if (ReceiveComponent)
+	{
+		ReceiveComponent->MarkAppliedEcef(Pdu.EcefLocation);
+	}
+	if (bShowTrails && TrailComponent)
+	{
+		TrailComponent->AppendEcefPoint(Pdu.EcefLocation);
+	}
+}
+
+void ACesiumDISEntityActor::UpdateLabel()
+{
+	if (!Label)
+	{
+		return;
+	}
+
+	const FString EntityName = Marking.IsEmpty()
+		? FString::Printf(TEXT("%d:%d:%d"), EntityID.Site, EntityID.Application, EntityID.Entity)
+		: Marking;
+	Label->SetText(FText::FromString(EntityName));
+	Label->SetTextRenderColor(GetForceColor());
+}
+
+FColor ACesiumDISEntityActor::GetForceColor() const
+{
+	if (VisualProfile.bOverrideForceColor)
+	{
+		return VisualProfile.ForceColorOverride;
+	}
+
+	switch (static_cast<uint8>(ForceID))
+	{
+	case 1:
+	case 4:
+		return FColor::Green;
+	case 2:
+	case 5:
+		return FColor::Red;
+	case 3:
+	case 6:
+		return FColor::Yellow;
+	default:
+		return FColor::White;
+	}
+}

@@ -1,0 +1,1131 @@
+#include "CesiumDISDemoManager.h"
+
+#include "CesiumDISCameraRigComponent.h"
+#include "CesiumDISCameraTypes.h"
+#include "CesiumDISNetworkSubsystem.h"
+#include "CesiumDISPduRouter.h"
+#include "CesiumDISSettings.h"
+#include "CesiumDISEntityVisualSettings.h"
+#include "CesiumDISEntityActor.h"
+#include "Engine/GameInstance.h"
+#include "Engine/GameViewportClient.h"
+#include "Engine/World.h"
+#include "Framework/Application/SlateApplication.h"
+#include "GameFramework/PlayerController.h"
+#include "GameFramework/SpringArmComponent.h"
+#include "DISClassEnumMappings.h"
+#include "PDUProcessor.h"
+#include "Widgets/Input/SButton.h"
+#include "Widgets/Input/SEditableTextBox.h"
+#include "Widgets/Layout/SBorder.h"
+#include "Widgets/Layout/SBox.h"
+#include "Widgets/Layout/SScrollBox.h"
+#include "Widgets/Layout/SUniformGridPanel.h"
+#include "Widgets/SBoxPanel.h"
+#include "Widgets/SOverlay.h"
+#include "Widgets/Text/STextBlock.h"
+
+namespace
+{
+class SCesiumDISInputBlocker : public SBorder
+{
+public:
+	SCesiumDISInputBlocker()
+		: BackgroundBrush(FLinearColor::Black)
+	{
+	}
+
+	SLATE_BEGIN_ARGS(SCesiumDISInputBlocker) {}
+	SLATE_DEFAULT_SLOT(FArguments, Content)
+	SLATE_ARGUMENT(FLinearColor, BackgroundColor)
+	SLATE_ARGUMENT(FMargin, Padding)
+	SLATE_END_ARGS()
+
+	void Construct(const FArguments& InArgs)
+	{
+		BackgroundBrush = FSlateColorBrush(InArgs._BackgroundColor);
+		SBorder::Construct(SBorder::FArguments()
+			.BorderImage(&BackgroundBrush)
+			.Padding(InArgs._Padding)
+			[
+				InArgs._Content.Widget
+			]);
+	}
+
+	virtual FReply OnMouseButtonDown(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override { return FReply::Handled(); }
+	virtual FReply OnMouseButtonUp(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override { return FReply::Handled(); }
+	virtual FReply OnMouseMove(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override { return FReply::Handled(); }
+	virtual FReply OnMouseWheel(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override { return FReply::Handled(); }
+
+private:
+	FSlateColorBrush BackgroundBrush;
+};
+}
+
+ACesiumDISDemoManager::ACesiumDISDemoManager()
+{
+	PrimaryActorTick.bCanEverTick = true;
+	CameraRig = CreateDefaultSubobject<UCesiumDISCameraRigComponent>(TEXT("CesiumDISCameraRig"));
+}
+
+void ACesiumDISDemoManager::BeginPlay()
+{
+	Super::BeginPlay();
+
+	if (UGameInstance* GameInstance = GetGameInstance())
+	{
+		NetworkSubsystem = GameInstance->GetSubsystem<UCesiumDISNetworkSubsystem>();
+		PduProcessor = GameInstance->GetSubsystem<UPDUProcessor>();
+	}
+
+	const UCesiumDISSettings* Settings = GetDefault<UCesiumDISSettings>();
+	if (Settings)
+	{
+		ListenAddress = Settings->Receive.ReceiveAddress;
+		UDPPort = Settings->Receive.ReceivePort;
+		ExerciseID = Settings->Receive.ExerciseID;
+		EntityTimeoutSeconds = Settings->EntityTimeoutSeconds;
+		MovementMode = Settings->MovementMode;
+		bStartListeningOnBeginPlay = Settings->Receive.bAutoConnectReceive;
+	}
+
+	PduRouter = NewObject<UCesiumDISPduRouter>(this);
+	if (PduRouter)
+	{
+		FCesiumDISPduFilter Filter;
+		Filter.ExerciseID = static_cast<uint8>(FMath::Clamp(ExerciseID, 0, 255));
+		PduRouter->OnEntityState.AddDynamic(this, &ACesiumDISDemoManager::HandleEntityStatePDU);
+		PduRouter->OnEntityStateUpdate.AddDynamic(this, &ACesiumDISDemoManager::HandleEntityStateUpdatePDU);
+		PduRouter->OnRemoveEntity.AddDynamic(this, &ACesiumDISDemoManager::HandleRemoveEntityPDU);
+		PduRouter->Bind(PduProcessor, Filter);
+	}
+
+	if (const UCesiumDISEntityVisualSettings* VisualSettings = GetDefault<UCesiumDISEntityVisualSettings>())
+	{
+		TArray<FString> MappingWarnings;
+		UCesiumDISEntityVisualSettings::ValidateMappings(VisualSettings->EntityTypeMappings, MappingWarnings);
+		UE_LOG(LogTemp, Log, TEXT("Cesium DIS visual mappings: %d"), VisualSettings->EntityTypeMappings.Num());
+		for (const FString& MappingWarning : MappingWarnings)
+		{
+			UE_LOG(LogTemp, Warning, TEXT("Cesium DIS visual mapping: %s"), *MappingWarning);
+		}
+	}
+
+	if (bStartListeningOnBeginPlay)
+	{
+		StartListening();
+	}
+
+	CreateOptionsPanel();
+	CreateStatusPanel();
+	CreateEntitiesPanel();
+}
+
+void ACesiumDISDemoManager::EndPlay(const EEndPlayReason::Type EndPlayReason)
+{
+	DestroyEntitiesPanel();
+	DestroyOptionsPanel();
+	DestroyStatusPanel();
+	StopListening();
+
+	if (PduRouter)
+	{
+		PduRouter->Unbind();
+	}
+
+	ClearEntities();
+	Super::EndPlay(EndPlayReason);
+}
+
+void ACesiumDISDemoManager::Tick(float DeltaTime)
+{
+	Super::Tick(DeltaTime);
+	RemoveStaleEntities();
+
+	if (CameraRig && CameraRig->GetViewMode() == ECesiumDISEntityViewMode::LocalOrbit)
+	{
+		APlayerController* PlayerController = GetWorld() ? GetWorld()->GetFirstPlayerController() : nullptr;
+		ACesiumDISEntityActor* EntityActor = bHasSelectedEntity ? EntityActors.FindRef(SelectedEntityID) : nullptr;
+		if (PlayerController && EntityActor)
+		{
+			float MouseX = 0.0f;
+			float MouseY = 0.0f;
+			PlayerController->GetInputMouseDelta(MouseX, MouseY);
+			if (PlayerController->IsInputKeyDown(EKeys::RightMouseButton))
+			{
+				EntityActor->AddCameraOrbitInput(MouseX * 0.18f, MouseY * 0.18f);
+			}
+
+			const float WheelDelta = PlayerController->GetInputAnalogKeyState(EKeys::MouseWheelAxis);
+			if (!FMath::IsNearlyZero(WheelDelta))
+			{
+				EntityActor->AddCameraZoomInput(-WheelDelta * 160.0f);
+			}
+		}
+	}
+}
+
+bool ACesiumDISDemoManager::StartListening()
+{
+	if (!NetworkSubsystem)
+	{
+		SetWarning(TEXT("Cesium DIS network subsystem is unavailable"));
+		return false;
+	}
+
+	FCesiumDISReceiveSettings Settings;
+	Settings.ReceiveAddress = ListenAddress;
+	Settings.ReceivePort = UDPPort;
+	Settings.ExerciseID = static_cast<uint8>(FMath::Clamp(ExerciseID, 0, 255));
+	Settings.bAllowLoopback = true;
+
+	const bool bStarted = NetworkSubsystem->StartReceive(Settings);
+	SetWarning(NetworkSubsystem->GetReceiveStatus().LastError);
+	return bStarted;
+}
+
+void ACesiumDISDemoManager::StopListening()
+{
+	if (NetworkSubsystem)
+	{
+		NetworkSubsystem->StopReceive();
+	}
+}
+
+void ACesiumDISDemoManager::ClearEntities()
+{
+	for (const TPair<FEntityID, TObjectPtr<ACesiumDISEntityActor>>& Pair : EntityActors)
+	{
+		if (IsValid(Pair.Value))
+		{
+			Pair.Value->Destroy();
+		}
+	}
+
+	EntityActors.Empty();
+	LastUpdateTimes.Empty();
+	LastEntityStatePdus.Empty();
+}
+
+FCesiumDISStatusSnapshot ACesiumDISDemoManager::GetStatusSnapshot() const
+{
+	FCesiumDISStatusSnapshot Snapshot;
+	Snapshot.ListenAddress = ListenAddress;
+	Snapshot.ListenPort = UDPPort;
+	Snapshot.TrackedEntityCount = EntityActors.Num();
+	Snapshot.MovementMode = MovementMode;
+	Snapshot.LastWarning = LastWarning;
+	if (NetworkSubsystem)
+	{
+		const FCesiumDISReceiveSocketStatus& ReceiveStatus = NetworkSubsystem->GetReceiveStatus();
+		Snapshot.bListening = ReceiveStatus.IsListening();
+		Snapshot.bReceiveSocketOpen = ReceiveStatus.IsListening();
+		Snapshot.ListenAddress = ReceiveStatus.Address;
+		Snapshot.ListenPort = ReceiveStatus.Port;
+		if (!ReceiveStatus.LastError.IsEmpty())
+		{
+			Snapshot.LastWarning = ReceiveStatus.LastError;
+		}
+	}
+
+	if (LastPduWorldTime >= 0.0f && GetWorld())
+	{
+		Snapshot.SecondsSinceLastPdu = GetWorld()->GetTimeSeconds() - LastPduWorldTime;
+	}
+
+	return Snapshot;
+}
+
+void ACesiumDISDemoManager::HandleEntityStatePDU(FEntityStatePDU Pdu)
+{
+	ACesiumDISEntityActor* EntityActor = FindOrSpawnEntity(Pdu);
+	if (!EntityActor)
+	{
+		SetWarning(TEXT("Failed to spawn DIS entity"));
+		return;
+	}
+
+	EntityActor->HandleEntityStatePDU(Pdu);
+	LastUpdateTimes.Add(Pdu.EntityID, GetWorld() ? GetWorld()->GetTimeSeconds() : 0.0f);
+	LastEntityStatePdus.Add(Pdu.EntityID, Pdu);
+	LastPduWorldTime = GetWorld() ? GetWorld()->GetTimeSeconds() : LastPduWorldTime;
+}
+
+void ACesiumDISDemoManager::HandleEntityStateUpdatePDU(FEntityStateUpdatePDU Pdu)
+{
+	if (ACesiumDISEntityActor* EntityActor = EntityActors.FindRef(Pdu.EntityID))
+	{
+		EntityActor->HandleEntityStateUpdatePDU(Pdu);
+		LastUpdateTimes.Add(Pdu.EntityID, GetWorld() ? GetWorld()->GetTimeSeconds() : 0.0f);
+		FEntityStatePDU Converted;
+		Converted = Pdu;
+		LastEntityStatePdus.Add(Pdu.EntityID, Converted);
+		LastPduWorldTime = GetWorld() ? GetWorld()->GetTimeSeconds() : LastPduWorldTime;
+	}
+}
+
+void ACesiumDISDemoManager::HandleRemoveEntityPDU(FRemoveEntityPDU Pdu)
+{
+	const FEntityID Key = Pdu.ReceivingEntityID;
+	if (ACesiumDISEntityActor* EntityActor = EntityActors.FindRef(Key))
+	{
+		EntityActor->Destroy();
+	}
+	EntityActors.Remove(Key);
+	LastUpdateTimes.Remove(Key);
+	LastEntityStatePdus.Remove(Key);
+}
+
+ACesiumDISEntityActor* ACesiumDISDemoManager::FindOrSpawnEntity(const FEntityStatePDU& Pdu)
+{
+	if (ACesiumDISEntityActor* Existing = EntityActors.FindRef(Pdu.EntityID))
+	{
+		return Existing;
+	}
+
+	UWorld* World = GetWorld();
+	if (!World)
+	{
+		return nullptr;
+	}
+
+	TSubclassOf<ACesiumDISEntityActor> SpawnClass = EntityActorClass;
+	if (!SpawnClass.Get())
+	{
+		SpawnClass = ACesiumDISEntityActor::StaticClass();
+	}
+
+	FActorSpawnParameters SpawnParams;
+	SpawnParams.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+
+	ACesiumDISEntityActor* NewActor = World->SpawnActor<ACesiumDISEntityActor>(SpawnClass, FVector::ZeroVector, FRotator::ZeroRotator, SpawnParams);
+	if (!NewActor)
+	{
+		return nullptr;
+	}
+
+	NewActor->InitializeFromEntityState(Pdu, ResolveVisualProfile(Pdu), MovementMode);
+	if (const UCesiumDISSettings* Settings = GetDefault<UCesiumDISSettings>())
+	{
+		NewActor->SetVisualizationOptions(
+			Settings->Visualization.bShowLabels,
+			Settings->Visualization.bShowIcons,
+			Settings->Visualization.bShowTrails,
+			Settings->Visualization.MaxTrailPointsPerEntity);
+	}
+	EntityActors.Add(Pdu.EntityID, NewActor);
+	if (!bHasSelectedEntity)
+	{
+		SelectedEntityID = Pdu.EntityID;
+		bHasSelectedEntity = true;
+	}
+	return NewActor;
+}
+
+FCesiumDISVisualProfile ACesiumDISDemoManager::ResolveVisualProfile(const FEntityStatePDU& Pdu) const
+{
+	if (const UCesiumDISEntityVisualSettings* VisualSettings = GetDefault<UCesiumDISEntityVisualSettings>())
+	{
+		FCesiumDISVisualProfile SettingsProfile;
+		if (VisualSettings->ResolveVisualProfile(Pdu, SettingsProfile))
+		{
+			return SettingsProfile;
+		}
+	}
+
+	for (const FCesiumDISVisualProfile& Profile : VisualProfiles)
+	{
+		if (Profile.Matches(Pdu))
+		{
+			return Profile;
+		}
+	}
+
+	FCesiumDISVisualProfile DefaultProfile;
+	DefaultProfile.Marking = TEXT("*");
+	DefaultProfile.Scale = 1.0f;
+	DefaultProfile.LabelOffset = FVector(0.0, 0.0, 220.0);
+	return DefaultProfile;
+}
+
+void ACesiumDISDemoManager::RemoveStaleEntities()
+{
+	if (!GetWorld())
+	{
+		return;
+	}
+
+	const float Now = GetWorld()->GetTimeSeconds();
+	TArray<FEntityID> StaleKeys;
+	for (const TPair<FEntityID, float>& Pair : LastUpdateTimes)
+	{
+		if (Now - Pair.Value > EntityTimeoutSeconds)
+		{
+			StaleKeys.Add(Pair.Key);
+		}
+	}
+
+	for (const FEntityID& Key : StaleKeys)
+	{
+		if (ACesiumDISEntityActor* EntityActor = EntityActors.FindRef(Key))
+		{
+			EntityActor->Destroy();
+		}
+		EntityActors.Remove(Key);
+		LastUpdateTimes.Remove(Key);
+		LastEntityStatePdus.Remove(Key);
+	}
+}
+
+void ACesiumDISDemoManager::SetWarning(const FString& Warning)
+{
+	LastWarning = Warning;
+	if (!Warning.IsEmpty())
+	{
+		UE_LOG(LogTemp, Warning, TEXT("CesiumDISDemoManager: %s"), *Warning);
+	}
+}
+
+void ACesiumDISDemoManager::CreateOptionsPanel()
+{
+	if (!bShowOptionsPanelOnBeginPlay || OptionsPanelWidget.IsValid() || !GetWorld())
+	{
+		return;
+	}
+
+	UGameViewportClient* ViewportClient = GetWorld()->GetGameViewport();
+	if (!ViewportClient)
+	{
+		return;
+	}
+
+	TWeakObjectPtr<ACesiumDISDemoManager> WeakThis(this);
+	auto MakeModeText = [WeakThis]() -> FText
+	{
+		if (!WeakThis.IsValid())
+		{
+			return FText::FromString(TEXT("Mode: Unknown"));
+		}
+
+		switch (WeakThis->MovementMode)
+		{
+		case ECesiumDISMovementMode::RawPDU:
+			return FText::FromString(TEXT("Mode: RawPDU"));
+		case ECesiumDISMovementMode::DeadReckoning:
+			return FText::FromString(TEXT("Mode: DeadReckoning"));
+		case ECesiumDISMovementMode::DeadReckoningSmoothed:
+			return FText::FromString(TEXT("Mode: DeadReckoningSmoothed"));
+		}
+		return FText::FromString(TEXT("Mode: Unknown"));
+	};
+
+	ListenAddressTextBox = SNew(SEditableTextBox).Text(FText::FromString(ListenAddress));
+	UDPPortTextBox = SNew(SEditableTextBox).Text(FText::AsNumber(UDPPort));
+	ExerciseIDTextBox = SNew(SEditableTextBox).Text(FText::AsNumber(ExerciseID));
+	EntityTimeoutTextBox = SNew(SEditableTextBox).Text(FText::AsNumber(EntityTimeoutSeconds));
+
+	OptionsPanelWidget = SNew(SOverlay)
+		+ SOverlay::Slot()
+		.HAlign(HAlign_Fill)
+		.VAlign(VAlign_Fill)
+		[
+			SNew(SCesiumDISInputBlocker)
+			.BackgroundColor(FLinearColor(0.0f, 0.0f, 0.0f, 0.78f))
+		]
+		+ SOverlay::Slot()
+		.HAlign(HAlign_Center)
+		.VAlign(VAlign_Center)
+		.Padding(24.0f)
+		[
+			SNew(SBox)
+			.WidthOverride(680.0f)
+			[
+				SNew(SCesiumDISInputBlocker)
+				.BackgroundColor(FLinearColor(0.025f, 0.027f, 0.024f, 1.0f))
+				.Padding(22.0f)
+				[
+					SNew(SVerticalBox)
+					+ SVerticalBox::Slot().AutoHeight().Padding(0.0f, 0.0f, 0.0f, 14.0f)
+					[
+						SNew(SHorizontalBox)
+						+ SHorizontalBox::Slot().FillWidth(1.0f).VAlign(VAlign_Center)
+						[
+							SNew(STextBlock)
+							.Text(FText::FromString(TEXT("DIS OPTIONS")))
+							.ColorAndOpacity(FSlateColor(FLinearColor(0.86f, 0.98f, 0.90f, 1.0f)))
+							.Font(FCoreStyle::GetDefaultFontStyle("Bold", 24))
+						]
+						+ SHorizontalBox::Slot().AutoWidth()
+						[
+							SNew(SButton)
+							.Text(FText::FromString(TEXT("X")))
+							.OnClicked_UObject(this, &ACesiumDISDemoManager::HandleHideOptionsClicked)
+						]
+					]
+					+ SVerticalBox::Slot().AutoHeight().Padding(0.0f, 0.0f, 0.0f, 16.0f)
+					[
+						SNew(STextBlock)
+						.Text(FText::FromString(TEXT("Configure DIS receive settings before capture starts.")))
+						.ColorAndOpacity(FSlateColor(FLinearColor(0.62f, 0.72f, 0.68f, 1.0f)))
+					]
+					+ SVerticalBox::Slot().AutoHeight().Padding(0.0f, 4.0f)
+					[
+						SNew(STextBlock).Text(FText::FromString(TEXT("Receive IP")))
+					]
+					+ SVerticalBox::Slot().AutoHeight().Padding(0.0f, 0.0f, 0.0f, 8.0f)
+					[
+						ListenAddressTextBox.ToSharedRef()
+					]
+					+ SVerticalBox::Slot().AutoHeight().Padding(0.0f, 4.0f)
+					[
+						SNew(STextBlock).Text(FText::FromString(TEXT("Receive Port")))
+					]
+					+ SVerticalBox::Slot().AutoHeight().Padding(0.0f, 0.0f, 0.0f, 8.0f)
+					[
+						UDPPortTextBox.ToSharedRef()
+					]
+					+ SVerticalBox::Slot().AutoHeight().Padding(0.0f, 4.0f)
+					[
+						SNew(STextBlock).Text(FText::FromString(TEXT("Exercise ID")))
+					]
+					+ SVerticalBox::Slot().AutoHeight().Padding(0.0f, 0.0f, 0.0f, 8.0f)
+					[
+						ExerciseIDTextBox.ToSharedRef()
+					]
+					+ SVerticalBox::Slot().AutoHeight().Padding(0.0f, 4.0f)
+					[
+						SNew(STextBlock).Text(FText::FromString(TEXT("Entity Timeout Seconds")))
+					]
+					+ SVerticalBox::Slot().AutoHeight().Padding(0.0f, 0.0f, 0.0f, 12.0f)
+					[
+						EntityTimeoutTextBox.ToSharedRef()
+					]
+					+ SVerticalBox::Slot().AutoHeight().Padding(0.0f, 0.0f, 0.0f, 12.0f)
+					[
+						SNew(SButton)
+						.Text_Lambda(MakeModeText)
+						.OnClicked_UObject(this, &ACesiumDISDemoManager::HandleCycleMovementModeClicked)
+					]
+					+ SVerticalBox::Slot().AutoHeight()
+					[
+						SNew(SUniformGridPanel).SlotPadding(4.0f)
+						+ SUniformGridPanel::Slot(0, 0)
+						[
+							SNew(SButton).Text(FText::FromString(TEXT("Start Capture"))).OnClicked_UObject(this, &ACesiumDISDemoManager::HandleStartCaptureClicked)
+						]
+						+ SUniformGridPanel::Slot(1, 0)
+						[
+							SNew(SButton).Text(FText::FromString(TEXT("Stop Capture"))).OnClicked_UObject(this, &ACesiumDISDemoManager::HandleStopCaptureClicked)
+						]
+						+ SUniformGridPanel::Slot(0, 1)
+						[
+							SNew(SButton).Text(FText::FromString(TEXT("Restart"))).OnClicked_UObject(this, &ACesiumDISDemoManager::HandleRestartCaptureClicked)
+						]
+						+ SUniformGridPanel::Slot(1, 1)
+						[
+							SNew(SButton).Text(FText::FromString(TEXT("Clear Entities"))).OnClicked_UObject(this, &ACesiumDISDemoManager::HandleClearEntitiesClicked)
+						]
+						+ SUniformGridPanel::Slot(0, 2)
+						[
+							SNew(SButton).Text(FText::FromString(TEXT("Hide Options"))).OnClicked_UObject(this, &ACesiumDISDemoManager::HandleHideOptionsClicked)
+						]
+					]
+				]
+			]
+		];
+
+	ViewportClient->AddViewportWidgetContent(OptionsPanelWidget.ToSharedRef(), 200);
+	EnableUiInputMode();
+}
+
+void ACesiumDISDemoManager::DestroyOptionsPanel()
+{
+	if (!OptionsPanelWidget.IsValid() || !GetWorld())
+	{
+		OptionsPanelWidget.Reset();
+		return;
+	}
+
+	if (UGameViewportClient* ViewportClient = GetWorld()->GetGameViewport())
+	{
+		ViewportClient->RemoveViewportWidgetContent(OptionsPanelWidget.ToSharedRef());
+	}
+	OptionsPanelWidget.Reset();
+}
+
+FReply ACesiumDISDemoManager::HandleStartCaptureClicked()
+{
+	ApplyOptionsPanelValues();
+	StartListening();
+	return FReply::Handled();
+}
+
+FReply ACesiumDISDemoManager::HandleStopCaptureClicked()
+{
+	StopListening();
+	return FReply::Handled();
+}
+
+FReply ACesiumDISDemoManager::HandleRestartCaptureClicked()
+{
+	StopListening();
+	ApplyOptionsPanelValues();
+	StartListening();
+	return FReply::Handled();
+}
+
+FReply ACesiumDISDemoManager::HandleClearEntitiesClicked()
+{
+	ClearEntities();
+	bHasSelectedEntity = false;
+	if (CameraRig)
+	{
+		CameraRig->RestoreFreeView(GetWorld() ? GetWorld()->GetFirstPlayerController() : nullptr);
+	}
+	return FReply::Handled();
+}
+
+FReply ACesiumDISDemoManager::HandleSelectNextEntityClicked()
+{
+	TArray<FEntityID> Keys;
+	EntityActors.GenerateKeyArray(Keys);
+	if (Keys.Num() == 0)
+	{
+		bHasSelectedEntity = false;
+		return FReply::Handled();
+	}
+
+	Keys.Sort([](const FEntityID& Left, const FEntityID& Right)
+	{
+		if (Left.Site != Right.Site)
+		{
+			return Left.Site < Right.Site;
+		}
+		if (Left.Application != Right.Application)
+		{
+			return Left.Application < Right.Application;
+		}
+		return Left.Entity < Right.Entity;
+	});
+
+	int32 CurrentIndex = INDEX_NONE;
+	if (bHasSelectedEntity)
+	{
+		Keys.Find(SelectedEntityID, CurrentIndex);
+	}
+	SelectedEntityID = Keys[(CurrentIndex + 1) % Keys.Num()];
+	bHasSelectedEntity = true;
+	return FReply::Handled();
+}
+
+FReply ACesiumDISDemoManager::HandleLockSelectedEntityClicked()
+{
+	ACesiumDISEntityActor* EntityActor = bHasSelectedEntity ? EntityActors.FindRef(SelectedEntityID) : nullptr;
+	APlayerController* PlayerController = GetWorld() ? GetWorld()->GetFirstPlayerController() : nullptr;
+	if (EntityActor && PlayerController)
+	{
+		if (CameraRig)
+		{
+			CameraRig->SetViewMode(PlayerController, EntityActor, ECesiumDISEntityViewMode::LocalOrbit);
+		}
+		EnableUiInputMode();
+	}
+	return FReply::Handled();
+}
+
+FReply ACesiumDISDemoManager::HandleFreeViewClicked()
+{
+	if (APlayerController* PlayerController = GetWorld() ? GetWorld()->GetFirstPlayerController() : nullptr)
+	{
+		if (CameraRig)
+		{
+			CameraRig->RestoreFreeView(PlayerController);
+		}
+	}
+	RestoreGameInputMode();
+	return FReply::Handled();
+}
+
+FReply ACesiumDISDemoManager::HandleFocusSelectedEntityClicked()
+{
+	if (!bHasSelectedEntity)
+	{
+		HandleSelectNextEntityClicked();
+	}
+
+	if (ACesiumDISEntityActor* EntityActor = EntityActors.FindRef(SelectedEntityID))
+	{
+		if (APlayerController* PlayerController = GetWorld() ? GetWorld()->GetFirstPlayerController() : nullptr)
+		{
+			if (CameraRig)
+			{
+				CameraRig->SetViewMode(PlayerController, EntityActor, ECesiumDISEntityViewMode::DirectView);
+			}
+		}
+	}
+	return FReply::Handled();
+}
+
+FReply ACesiumDISDemoManager::HandleCycleMovementModeClicked()
+{
+	switch (MovementMode)
+	{
+	case ECesiumDISMovementMode::RawPDU:
+		MovementMode = ECesiumDISMovementMode::DeadReckoning;
+		break;
+	case ECesiumDISMovementMode::DeadReckoning:
+		MovementMode = ECesiumDISMovementMode::DeadReckoningSmoothed;
+		break;
+	case ECesiumDISMovementMode::DeadReckoningSmoothed:
+		MovementMode = ECesiumDISMovementMode::RawPDU;
+		break;
+	}
+	return FReply::Handled();
+}
+
+FReply ACesiumDISDemoManager::HandleOpenOptionsClicked()
+{
+	CreateOptionsPanel();
+	return FReply::Handled();
+}
+
+FReply ACesiumDISDemoManager::HandleHideOptionsClicked()
+{
+	DestroyOptionsPanel();
+	return FReply::Handled();
+}
+
+void ACesiumDISDemoManager::ApplyOptionsPanelValues()
+{
+	if (ListenAddressTextBox.IsValid())
+	{
+		ListenAddress = ListenAddressTextBox->GetText().ToString().TrimStartAndEnd();
+		if (ListenAddress.IsEmpty())
+		{
+			ListenAddress = TEXT("0.0.0.0");
+		}
+	}
+
+	if (UDPPortTextBox.IsValid())
+	{
+		UDPPort = FMath::Clamp(FCString::Atoi(*UDPPortTextBox->GetText().ToString()), 1024, 65535);
+		UDPPortTextBox->SetText(FText::AsNumber(UDPPort));
+	}
+
+	if (ExerciseIDTextBox.IsValid())
+	{
+		ExerciseID = FMath::Clamp(FCString::Atoi(*ExerciseIDTextBox->GetText().ToString()), 0, 255);
+		ExerciseIDTextBox->SetText(FText::AsNumber(ExerciseID));
+	}
+
+	if (EntityTimeoutTextBox.IsValid())
+	{
+		EntityTimeoutSeconds = FMath::Max(FCString::Atof(*EntityTimeoutTextBox->GetText().ToString()), 1.0f);
+		EntityTimeoutTextBox->SetText(FText::AsNumber(EntityTimeoutSeconds));
+	}
+
+	if (PduRouter)
+	{
+		FCesiumDISPduFilter Filter;
+		Filter.ExerciseID = static_cast<uint8>(FMath::Clamp(ExerciseID, 0, 255));
+		PduRouter->SetFilter(Filter);
+	}
+}
+
+void ACesiumDISDemoManager::CreateStatusPanel()
+{
+	if (!bShowStatusPanel || StatusPanelWidget.IsValid() || !GetWorld())
+	{
+		return;
+	}
+
+	UGameViewportClient* ViewportClient = GetWorld()->GetGameViewport();
+	if (!ViewportClient)
+	{
+		return;
+	}
+
+	TWeakObjectPtr<ACesiumDISDemoManager> WeakThis(this);
+	auto MakeStatusText = [WeakThis]() -> FText
+	{
+		if (!WeakThis.IsValid())
+		{
+			return FText::FromString(TEXT("Cesium DIS: manager unavailable"));
+		}
+
+		const FCesiumDISStatusSnapshot Status = WeakThis->GetStatusSnapshot();
+		const TCHAR* ModeText = TEXT("DeadReckoningSmoothed");
+		switch (Status.MovementMode)
+		{
+		case ECesiumDISMovementMode::RawPDU:
+			ModeText = TEXT("RawPDU");
+			break;
+		case ECesiumDISMovementMode::DeadReckoning:
+			ModeText = TEXT("DeadReckoning");
+			break;
+		case ECesiumDISMovementMode::DeadReckoningSmoothed:
+			ModeText = TEXT("DeadReckoningSmoothed");
+			break;
+		}
+
+		const FString SecondsText = Status.SecondsSinceLastPdu >= 0.0f
+			? FString::Printf(TEXT("%.2fs"), Status.SecondsSinceLastPdu)
+			: TEXT("No PDU");
+		const FString WarningText = Status.LastWarning.IsEmpty() ? TEXT("None") : Status.LastWarning;
+
+		return FText::FromString(FString::Printf(
+			TEXT("CESIUM DIS\nStatus: %s\nReceive: %s:%d\nEntities: %d\nLast PDU: %s\nMotion: %s\nWarning: %s"),
+			Status.bListening ? TEXT("Listening") : TEXT("Stopped"),
+			*Status.ListenAddress,
+			Status.ListenPort,
+			Status.TrackedEntityCount,
+			*SecondsText,
+			ModeText,
+			*WarningText));
+	};
+
+	StatusPanelWidget =
+		SNew(SOverlay)
+		+ SOverlay::Slot()
+		.HAlign(HAlign_Left)
+		.VAlign(VAlign_Top)
+		.Padding(12.0f)
+		[
+			SNew(SBox)
+			.WidthOverride(360.0f)
+			[
+				SNew(SCesiumDISInputBlocker)
+				.BackgroundColor(FLinearColor(0.025f, 0.027f, 0.024f, 1.0f))
+				.Padding(14.0f)
+				[
+					SNew(SVerticalBox)
+					+ SVerticalBox::Slot().AutoHeight()
+					[
+						SNew(STextBlock)
+						.Text_Lambda(MakeStatusText)
+						.ColorAndOpacity(FSlateColor(FLinearColor(0.82f, 0.95f, 0.88f, 1.0f)))
+						.Font(FCoreStyle::GetDefaultFontStyle("Mono", 14))
+					]
+					+ SVerticalBox::Slot().AutoHeight().Padding(0.0f, 12.0f, 0.0f, 0.0f)
+					[
+						SNew(SButton)
+						.Text(FText::FromString(TEXT("Open DIS Options")))
+						.OnClicked_UObject(this, &ACesiumDISDemoManager::HandleOpenOptionsClicked)
+					]
+				]
+			]
+		];
+
+	ViewportClient->AddViewportWidgetContent(StatusPanelWidget.ToSharedRef(), 100);
+	EnableUiInputMode();
+}
+
+void ACesiumDISDemoManager::DestroyStatusPanel()
+{
+	if (!StatusPanelWidget.IsValid() || !GetWorld())
+	{
+		StatusPanelWidget.Reset();
+		return;
+	}
+
+	if (UGameViewportClient* ViewportClient = GetWorld()->GetGameViewport())
+	{
+		ViewportClient->RemoveViewportWidgetContent(StatusPanelWidget.ToSharedRef());
+	}
+	StatusPanelWidget.Reset();
+}
+
+void ACesiumDISDemoManager::CreateEntitiesPanel()
+{
+	if (EntitiesPanelWidget.IsValid() || !GetWorld())
+	{
+		return;
+	}
+
+	UGameViewportClient* ViewportClient = GetWorld()->GetGameViewport();
+	if (!ViewportClient)
+	{
+		return;
+	}
+
+	EntitiesPanelWidget =
+		SNew(SOverlay)
+		+ SOverlay::Slot()
+		.HAlign(HAlign_Right)
+		.VAlign(VAlign_Bottom)
+		.Padding(18.0f)
+		[
+			SNew(SBox)
+			.WidthOverride(470.0f)
+			[
+				SNew(SCesiumDISInputBlocker)
+				.BackgroundColor(FLinearColor(0.025f, 0.027f, 0.024f, 1.0f))
+				.Padding(12.0f)
+				[
+					SNew(SVerticalBox)
+					+ SVerticalBox::Slot().AutoHeight().Padding(0.0f, 0.0f, 0.0f, 8.0f)
+					[
+						SNew(STextBlock)
+						.Text(FText::FromString(TEXT("DIS 实体列表")))
+						.ColorAndOpacity(FSlateColor(FLinearColor(0.84f, 0.88f, 0.82f, 1.0f)))
+						.Font(FCoreStyle::GetDefaultFontStyle("Bold", 15))
+					]
+					+ SVerticalBox::Slot().AutoHeight()
+					[
+						SNew(STextBlock)
+						.Text_UObject(this, &ACesiumDISDemoManager::MakeEntitiesPanelText)
+						.ColorAndOpacity(FSlateColor(FLinearColor(0.73f, 0.78f, 0.69f, 1.0f)))
+						.Font(FCoreStyle::GetDefaultFontStyle("Mono", 12))
+					]
+					+ SVerticalBox::Slot().AutoHeight().Padding(0.0f, 10.0f, 0.0f, 0.0f)
+					[
+						SNew(SUniformGridPanel).SlotPadding(4.0f)
+						+ SUniformGridPanel::Slot(0, 0)
+						[
+							SNew(SButton).Text(FText::FromString(TEXT("选择下一个"))).OnClicked_UObject(this, &ACesiumDISDemoManager::HandleSelectNextEntityClicked)
+						]
+						+ SUniformGridPanel::Slot(1, 0)
+						[
+							SNew(SButton).Text(FText::FromString(TEXT("锁定单位"))).OnClicked_UObject(this, &ACesiumDISDemoManager::HandleLockSelectedEntityClicked)
+						]
+						+ SUniformGridPanel::Slot(0, 1)
+						[
+							SNew(SButton).Text(FText::FromString(TEXT("自由视角"))).OnClicked_UObject(this, &ACesiumDISDemoManager::HandleFreeViewClicked)
+						]
+						+ SUniformGridPanel::Slot(1, 1)
+						[
+							SNew(SButton).Text(FText::FromString(TEXT("聚焦单位"))).OnClicked_UObject(this, &ACesiumDISDemoManager::HandleFocusSelectedEntityClicked)
+						]
+					]
+				]
+			]
+		];
+
+	SelectedEntityPanelWidget =
+		SNew(SOverlay)
+		+ SOverlay::Slot()
+		.HAlign(HAlign_Left)
+		.VAlign(VAlign_Bottom)
+		.Padding(18.0f)
+		[
+			SNew(SBox)
+			.WidthOverride(560.0f)
+			[
+				SNew(SCesiumDISInputBlocker)
+				.BackgroundColor(FLinearColor(0.025f, 0.027f, 0.024f, 1.0f))
+				.Padding(12.0f)
+				[
+					SNew(SVerticalBox)
+					+ SVerticalBox::Slot().AutoHeight().Padding(0.0f, 0.0f, 0.0f, 8.0f)
+					[
+						SNew(STextBlock)
+						.Text(FText::FromString(TEXT("选中单位详情")))
+						.ColorAndOpacity(FSlateColor(FLinearColor(0.84f, 0.88f, 0.82f, 1.0f)))
+						.Font(FCoreStyle::GetDefaultFontStyle("Bold", 15))
+					]
+					+ SVerticalBox::Slot().AutoHeight()
+					[
+						SNew(STextBlock)
+						.Text_UObject(this, &ACesiumDISDemoManager::MakeSelectedEntityPanelText)
+						.ColorAndOpacity(FSlateColor(FLinearColor(0.73f, 0.78f, 0.69f, 1.0f)))
+						.Font(FCoreStyle::GetDefaultFontStyle("Mono", 12))
+					]
+				]
+			]
+		];
+
+	ViewportClient->AddViewportWidgetContent(EntitiesPanelWidget.ToSharedRef(), 90);
+	ViewportClient->AddViewportWidgetContent(SelectedEntityPanelWidget.ToSharedRef(), 90);
+	EnableUiInputMode();
+}
+
+void ACesiumDISDemoManager::EnableUiInputMode()
+{
+	APlayerController* PlayerController = GetWorld() ? GetWorld()->GetFirstPlayerController() : nullptr;
+	if (!PlayerController)
+	{
+		return;
+	}
+
+	FInputModeGameAndUI InputMode;
+	InputMode.SetHideCursorDuringCapture(false);
+	InputMode.SetLockMouseToViewportBehavior(EMouseLockMode::DoNotLock);
+	PlayerController->SetInputMode(InputMode);
+	PlayerController->bShowMouseCursor = true;
+	PlayerController->bEnableClickEvents = true;
+	PlayerController->bEnableMouseOverEvents = true;
+}
+
+void ACesiumDISDemoManager::RestoreGameInputMode()
+{
+	APlayerController* PlayerController = GetWorld() ? GetWorld()->GetFirstPlayerController() : nullptr;
+	if (!PlayerController)
+	{
+		return;
+	}
+
+	const bool bAnyHudPanelVisible = StatusPanelWidget.IsValid() || EntitiesPanelWidget.IsValid() || SelectedEntityPanelWidget.IsValid();
+	if (bAnyHudPanelVisible)
+	{
+		FInputModeGameAndUI InputMode;
+		InputMode.SetHideCursorDuringCapture(false);
+		InputMode.SetLockMouseToViewportBehavior(EMouseLockMode::DoNotLock);
+		PlayerController->SetInputMode(InputMode);
+		PlayerController->bShowMouseCursor = true;
+		PlayerController->bEnableClickEvents = true;
+		PlayerController->bEnableMouseOverEvents = true;
+		return;
+	}
+
+	PlayerController->SetInputMode(FInputModeGameOnly());
+	PlayerController->bShowMouseCursor = false;
+}
+
+void ACesiumDISDemoManager::DestroyEntitiesPanel()
+{
+	if (!GetWorld())
+	{
+		EntitiesPanelWidget.Reset();
+		SelectedEntityPanelWidget.Reset();
+		return;
+	}
+
+	if (UGameViewportClient* ViewportClient = GetWorld()->GetGameViewport())
+	{
+		if (EntitiesPanelWidget.IsValid())
+		{
+			ViewportClient->RemoveViewportWidgetContent(EntitiesPanelWidget.ToSharedRef());
+		}
+		if (SelectedEntityPanelWidget.IsValid())
+		{
+			ViewportClient->RemoveViewportWidgetContent(SelectedEntityPanelWidget.ToSharedRef());
+		}
+	}
+
+	EntitiesPanelWidget.Reset();
+	SelectedEntityPanelWidget.Reset();
+}
+
+TArray<FCesiumDISEntityHudData> ACesiumDISDemoManager::GetEntityHudData() const
+{
+	TArray<FCesiumDISEntityHudData> Result;
+	const float Now = GetWorld() ? GetWorld()->GetTimeSeconds() : 0.0f;
+
+	for (const TPair<FEntityID, TObjectPtr<ACesiumDISEntityActor>>& Pair : EntityActors)
+	{
+		if (IsValid(Pair.Value))
+		{
+			const float LastUpdate = LastUpdateTimes.FindRef(Pair.Key);
+			FCesiumDISEntityHudData Data = Pair.Value->GetHudData(Now, LastUpdate);
+			Data.MappedClassName = ResolveMappedClassName(LastEntityStatePdus.FindRef(Pair.Key).EntityType);
+			Result.Add(Data);
+		}
+	}
+
+	Result.Sort([](const FCesiumDISEntityHudData& Left, const FCesiumDISEntityHudData& Right)
+	{
+		return Left.SecondsSinceUpdate < Right.SecondsSinceUpdate;
+	});
+	return Result;
+}
+
+FCesiumDISEntityHudData ACesiumDISDemoManager::GetSelectedEntityHudData() const
+{
+	if (bHasSelectedEntity)
+	{
+		if (ACesiumDISEntityActor* EntityActor = EntityActors.FindRef(SelectedEntityID))
+		{
+			const float Now = GetWorld() ? GetWorld()->GetTimeSeconds() : 0.0f;
+			FCesiumDISEntityHudData Data = EntityActor->GetHudData(Now, LastUpdateTimes.FindRef(SelectedEntityID));
+			Data.MappedClassName = ResolveMappedClassName(LastEntityStatePdus.FindRef(SelectedEntityID).EntityType);
+			return Data;
+		}
+	}
+
+	const TArray<FCesiumDISEntityHudData> Entities = GetEntityHudData();
+	return Entities.Num() > 0 ? Entities[0] : FCesiumDISEntityHudData();
+}
+
+FString ACesiumDISDemoManager::ResolveMappedClassName(const FEntityType& EntityType) const
+{
+	UDISClassEnumMappings* MappingAsset = DISClassEnumMappings.LoadSynchronous();
+	if (!MappingAsset)
+	{
+		return TEXT("未映射");
+	}
+
+	for (const FDISClassEnumStruct& Mapping : MappingAsset->DISClassEnumArray)
+	{
+		for (const FEntityType& Candidate : Mapping.AssociatedDISEnumerations)
+		{
+			if (!Candidate.HasWildcards() && Candidate == EntityType)
+			{
+				return !Mapping.FriendlyName.IsEmpty() ? Mapping.FriendlyName : Mapping.DISEntity.GetAssetName();
+			}
+		}
+	}
+
+	for (const FDISClassEnumStruct& Mapping : MappingAsset->DISClassEnumArray)
+	{
+		for (const FEntityType& Candidate : Mapping.AssociatedDISEnumerations)
+		{
+			FEntityType FilledCandidate = Candidate;
+			if (Candidate.HasWildcards() && FilledCandidate.FillWildcards(EntityType) == EntityType)
+			{
+				return !Mapping.FriendlyName.IsEmpty() ? Mapping.FriendlyName : Mapping.DISEntity.GetAssetName();
+			}
+		}
+	}
+
+	return TEXT("未映射");
+}
+
+FText ACesiumDISDemoManager::MakeEntitiesPanelText() const
+{
+	FString Text = FString::Printf(TEXT("%d 活跃 / 端口 %d\n单位标识          DIS ID       速度/模式       更新\n"), EntityActors.Num(), UDPPort);
+	for (const FCesiumDISEntityHudData& Data : GetEntityHudData())
+	{
+		const bool bSelected = bHasSelectedEntity && Data.EntityID == SelectedEntityID;
+		Text += FString::Printf(TEXT("%s %-14s %-10s %6.1f m/s %-8s %.2fs %s\n"),
+			bSelected ? TEXT(">") : TEXT(" "),
+			*Data.Marking.Left(14),
+			*Data.DisIdText,
+			Data.SpeedMetersPerSecond,
+			*Data.MovementModeText,
+			Data.SecondsSinceUpdate,
+			*Data.MappedClassName);
+	}
+
+	if (EntityActors.Num() == 0)
+	{
+		Text += TEXT("等待 Entity State PDU...\n");
+	}
+	return FText::FromString(Text);
+}
+
+FText ACesiumDISDemoManager::MakeSelectedEntityPanelText() const
+{
+	if (EntityActors.Num() == 0)
+	{
+		return FText::FromString(TEXT("暂无选中单位\n接收数据后将在此显示经纬高、速度、DIS ID、阵营、航向等详情。"));
+	}
+
+	const FCesiumDISEntityHudData Data = GetSelectedEntityHudData();
+	return FText::FromString(FString::Printf(
+		TEXT("单位: %s\n相机: %s\n映射资源: %s\nDIS 实体 ID: %s\n阵营 Force ID: %s\n实体类型: %s\n速度: %.1f m/s\n航向/俯仰/横滚: %.1f / %.1f / %.1f deg\n速度向量 XYZ: %.1f / %.1f / %.1f m/s\nECEF 坐标: %s\n最后 PDU: %.2fs 前"),
+		*Data.Marking,
+		CameraRig ? *CesiumDISEntityViewModeToText(CameraRig->GetViewMode()) : TEXT("自由视角"),
+		*Data.MappedClassName,
+		*Data.DisIdText,
+		*Data.ForceText,
+		*Data.EntityTypeText,
+		Data.SpeedMetersPerSecond,
+		Data.HeadingDegrees,
+		Data.PitchDegrees,
+		Data.RollDegrees,
+		Data.Velocity.X,
+		Data.Velocity.Y,
+		Data.Velocity.Z,
+		*Data.EcefSummaryText,
+		Data.SecondsSinceUpdate));
+}

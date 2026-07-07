@@ -1,0 +1,8 @@
+
+http://localhost:91/map/taiwan/tilemapresource.xml
+
+file:///D:/mapresource/Terrain/G50_G51_F50_F51/layer.json
+
+conda activate base
+
+python tools\dis_flight_simulator.py --start-lat 22.6273 --start-lon 120.3014 --start-alt 10000 --end-lat 25.0330 --end-lon 121.5654 --end-alt 10000 --speed 100

@@ -912,7 +912,7 @@ void ACesiumDISDemoManager::CreateStatusPanel()
 	}
 
 	return FText::FromString(FString::Printf(
-		TEXT("CESIUM DIS | %s | %d 单位 | %s | Keys: N=Free M=Next Tab=Switch O=Orbit"),
+		TEXT("CESIUM DIS | %s | %d 单位 | %s | Keys: N=Free M=Next L=Orbit O=Options"),
 		Status.bListening ? TEXT("监听中") : TEXT("已停止"),
 		Status.TrackedEntityCount,
 		*ViewModeText
@@ -922,9 +922,9 @@ void ACesiumDISDemoManager::CreateStatusPanel()
 	StatusPanelWidget =
 		SNew(SOverlay)
 		+ SOverlay::Slot()
-		.HAlign(HAlign_Center)
+		.HAlign(HAlign_Left)
 		.VAlign(VAlign_Top)
-		.Padding(FMargin(0.0f, 20.0f, 0.0f, 0.0f))
+		.Padding(FMargin(1.0f, 1.0f, 0.0f, 0.0f))
 			[
 				SNew(SCesiumDISInputBlocker)
 				.BackgroundColor(FLinearColor(0.0f, 0.0f, 0.0f, 0.4f))

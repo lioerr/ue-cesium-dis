@@ -6,6 +6,7 @@
 #include "CesiumGlobeAnchorComponent.h"
 #include "Camera/CameraComponent.h"
 #include "Components/StaticMeshComponent.h"
+#include "Components/SkeletalMeshComponent.h"
 #include "Components/TextRenderComponent.h"
 #include "Engine/StaticMesh.h"
 #include "GameFramework/SpringArmComponent.h"
@@ -27,6 +28,10 @@ ACesiumDISEntityActor::ACesiumDISEntityActor()
 	{
 		Mesh->SetStaticMesh(ConeMesh.Object);
 	}
+
+	SkeletalMesh = CreateDefaultSubobject<USkeletalMeshComponent>(TEXT("SkeletalMesh"));
+	SkeletalMesh->SetupAttachment(Root);
+	SkeletalMesh->SetVisibility(false);
 
 	Label = CreateDefaultSubobject<UTextRenderComponent>(TEXT("Label"));
 	Label->SetupAttachment(Root);
@@ -197,19 +202,38 @@ void ACesiumDISEntityActor::UpdateFollowCameraTransform()
 
 void ACesiumDISEntityActor::ApplyVisualProfile()
 {
-	if (VisualProfile.StaticMesh && Mesh)
+	const bool bHasStatic = VisualProfile.StaticMesh != nullptr;
+	const bool bHasSkeletal = VisualProfile.SkeletalMesh != nullptr;
+
+	if (bHasStatic && Mesh)
 	{
 		Mesh->SetStaticMesh(VisualProfile.StaticMesh);
+		Mesh->SetVisibility(true);
+		if (SkeletalMesh) SkeletalMesh->SetVisibility(false);
+		bUsingFallbackVisual = false;
+	}
+	else if (bHasSkeletal && SkeletalMesh)
+	{
+		SkeletalMesh->SetSkeletalMeshAsset(VisualProfile.SkeletalMesh);
+		SkeletalMesh->SetVisibility(true);
+		if (Mesh) Mesh->SetVisibility(false);
 		bUsingFallbackVisual = false;
 	}
 	else
 	{
+		if (Mesh) Mesh->SetVisibility(true);
+		if (SkeletalMesh) SkeletalMesh->SetVisibility(false);
 		bUsingFallbackVisual = true;
 	}
 
 	if (Mesh)
 	{
 		Mesh->SetRelativeScale3D(FVector(VisualProfile.Scale));
+	}
+
+	if (SkeletalMesh)
+	{
+		SkeletalMesh->SetRelativeScale3D(FVector(VisualProfile.Scale));
 	}
 
 	if (Label)

@@ -14,6 +14,7 @@ class UCesiumDISTrailComponent;
 class UCameraComponent;
 class USpringArmComponent;
 class UStaticMeshComponent;
+class USkeletalMeshComponent;
 class UTextRenderComponent;
 
 UCLASS(BlueprintType)
@@ -68,6 +69,9 @@ protected:
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Components")
 	TObjectPtr<UStaticMeshComponent> Mesh;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Components")
+	TObjectPtr<USkeletalMeshComponent> SkeletalMesh;
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Components")
 	TObjectPtr<UTextRenderComponent> Label;

@@ -3,9 +3,8 @@
 #include "CoreMinimal.h"
 #include "CesiumDISVisualProfile.h"
 #include "Engine/DeveloperSettings.h"
+#include "Engine/SkeletalMesh.h"
 #include "CesiumDISEntityVisualSettings.generated.h"
-
-class ACesiumDISEntityActor;
 
 USTRUCT(BlueprintType)
 struct FCesiumDISEntityTypeVisualMapping
@@ -16,13 +15,10 @@ struct FCesiumDISEntityTypeVisualMapping
 	FEntityType EntityType;
 
 	UPROPERTY(EditAnywhere, Config, BlueprintReadWrite, Category = "Cesium DIS|Visual")
-	TSoftClassPtr<ACesiumDISEntityActor> ActorClass;
-
-	UPROPERTY(EditAnywhere, Config, BlueprintReadWrite, Category = "Cesium DIS|Visual")
 	TSoftObjectPtr<UStaticMesh> StaticMesh;
 
 	UPROPERTY(EditAnywhere, Config, BlueprintReadWrite, Category = "Cesium DIS|Visual")
-	FString RuntimeGlbPath;
+	TSoftObjectPtr<USkeletalMesh> SkeletalMesh;
 
 	UPROPERTY(EditAnywhere, Config, BlueprintReadWrite, Category = "Cesium DIS|Visual", meta = (ClampMin = "0.001"))
 	float Scale = 1.0f;

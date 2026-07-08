@@ -88,8 +88,8 @@ bool FCesiumDISEntityVisualSettingsSkeletalResolveTest::RunTest(const FString& P
 	FCesiumDISVisualProfile Profile;
 	const bool bMatched = UCesiumDISEntityVisualSettings::ResolveFromMappings({ Mapping }, Pdu, Profile);
 	TestTrue(TEXT("Skeletal mesh mapping resolves"), bMatched);
-	TestNotNull(TEXT("SkeletalMesh loaded into profile"), Profile.SkeletalMesh);
-	TestNull(TEXT("StaticMesh is null when only skeletal is set"), Profile.StaticMesh);
+	TestNotNull(TEXT("SkeletalMesh loaded into profile"), Profile.SkeletalMesh.Get());
+	TestNull(TEXT("StaticMesh is null when only skeletal is set"), Profile.StaticMesh.Get());
 	return true;
 }
 
@@ -112,8 +112,8 @@ bool FCesiumDISEntityVisualSettingsBothMeshResolveTest::RunTest(const FString& P
 	FCesiumDISVisualProfile Profile;
 	const bool bMatched = UCesiumDISEntityVisualSettings::ResolveFromMappings({ Mapping }, Pdu, Profile);
 	TestTrue(TEXT("Both mesh mapping resolves"), bMatched);
-	TestNotNull(TEXT("StaticMesh loaded into profile"), Profile.StaticMesh);
-	TestNotNull(TEXT("SkeletalMesh loaded into profile"), Profile.SkeletalMesh);
+	TestNotNull(TEXT("StaticMesh loaded into profile"), Profile.StaticMesh.Get());
+	TestNotNull(TEXT("SkeletalMesh loaded into profile"), Profile.SkeletalMesh.Get());
 	return true;
 }
 

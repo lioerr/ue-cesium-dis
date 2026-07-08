@@ -420,9 +420,9 @@ void ACesiumDISDemoManager::CreateOptionsPanel()
 	};
 
 	ListenAddressTextBox = SNew(SEditableTextBox).Text(FText::FromString(ListenAddress));
-	UDPPortTextBox = SNew(SEditableTextBox).Text(FText::AsNumber(UDPPort));
-	ExerciseIDTextBox = SNew(SEditableTextBox).Text(FText::AsNumber(ExerciseID));
-	EntityTimeoutTextBox = SNew(SEditableTextBox).Text(FText::AsNumber(EntityTimeoutSeconds));
+	UDPPortTextBox = SNew(SEditableTextBox).Text(FText::FromString(FString::FromInt(UDPPort)));
+	ExerciseIDTextBox = SNew(SEditableTextBox).Text(FText::FromString(FString::FromInt(ExerciseID)));
+	EntityTimeoutTextBox = SNew(SEditableTextBox).Text(FText::FromString(FString::SanitizeFloat(EntityTimeoutSeconds, 0)));
 
 	OptionsPanelWidget = SNew(SOverlay)
 		+ SOverlay::Slot()
@@ -709,19 +709,19 @@ void ACesiumDISDemoManager::ApplyOptionsPanelValues()
 	if (UDPPortTextBox.IsValid())
 	{
 		UDPPort = FMath::Clamp(FCString::Atoi(*UDPPortTextBox->GetText().ToString()), 1024, 65535);
-		UDPPortTextBox->SetText(FText::AsNumber(UDPPort));
+		UDPPortTextBox->SetText(FText::FromString(FString::FromInt(UDPPort)));
 	}
 
 	if (ExerciseIDTextBox.IsValid())
 	{
 		ExerciseID = FMath::Clamp(FCString::Atoi(*ExerciseIDTextBox->GetText().ToString()), 0, 255);
-		ExerciseIDTextBox->SetText(FText::AsNumber(ExerciseID));
+		ExerciseIDTextBox->SetText(FText::FromString(FString::FromInt(ExerciseID)));
 	}
 
 	if (EntityTimeoutTextBox.IsValid())
 	{
 		EntityTimeoutSeconds = FMath::Max(FCString::Atof(*EntityTimeoutTextBox->GetText().ToString()), 1.0f);
-		EntityTimeoutTextBox->SetText(FText::AsNumber(EntityTimeoutSeconds));
+		EntityTimeoutTextBox->SetText(FText::FromString(FString::SanitizeFloat(EntityTimeoutSeconds, 0)));
 	}
 
 	if (PduRouter)

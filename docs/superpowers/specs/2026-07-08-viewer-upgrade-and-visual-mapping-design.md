@@ -296,7 +296,7 @@ TSet<FString> LastEntityKeySet;  // 用于检测实体列表是否变化
 TSharedRef<ITableRow> HandleGenerateEntityListRow(
     TSharedPtr<FEntityListItemData> Item,
     const TSharedRef<STableViewBase>& OwnerTable);
-void HandleEntityListSelectionChanged(TSharedPtr<FEntityListItemData> SelectedItem, ESelectInfo::Type SelectInfo);
+void HandleEntityListDoubleClicked(TSharedPtr<FEntityListItemData> Item);
 void RefreshEntityListItems();
 ```
 
@@ -308,7 +308,7 @@ void RefreshEntityListItems();
 EntityListViewWidget = SNew(SListView<TSharedPtr<FEntityListItemData>>)
     .ListItemsSource(&EntityListItems)
     .OnGenerateRow(this, &ACesiumDISDemoManager::HandleGenerateEntityListRow)
-    .OnSelectionChanged(this, &ACesiumDISDemoManager::HandleEntityListSelectionChanged)
+    .OnMouseButtonDoubleClick(this, &ACesiumDISDemoManager::HandleEntityListDoubleClicked)
     .SelectionMode(ESelectionMode::Single)
     .IsEnabled(true);
 ```
@@ -454,18 +454,14 @@ void ACesiumDISDemoManager::Tick(float DeltaTime)
 
 ### 4.6 点击处理
 
-使用 `OnSelectionChanged` 回调实现单击选中（SListView 的 Single 选择模式在单击时即触发选择变化）：
+使用 `OnMouseButtonDoubleClick` 回调实现双击选中：
 
 ```cpp
-void ACesiumDISDemoManager::HandleEntityListSelectionChanged(
-    TSharedPtr<FEntityListItemData> SelectedItem,
-    ESelectInfo::Type SelectInfo)
+void ACesiumDISDemoManager::HandleEntityListDoubleClicked(TSharedPtr<FEntityListItemData> Item)
 {
-    if (!SelectedItem.IsValid()) return;
-    // 忽略程序化选择变化（避免递归）
-    if (SelectInfo == ESelectInfo::Direct) return;
+    if (!Item.IsValid()) return;
 
-    SelectedEntityID = SelectedItem->EntityID;
+    SelectedEntityID = Item->EntityID;
     bHasSelectedEntity = true;
     ShowSelectedEntityPanel();  // 确保左侧面板可见
 }

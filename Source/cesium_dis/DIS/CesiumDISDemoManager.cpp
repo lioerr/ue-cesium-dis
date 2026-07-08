@@ -1020,6 +1020,7 @@ void ACesiumDISDemoManager::CreateEntitiesPanel()
 						[
 							SNew(SButton).Text(FText::FromString(TEXT("聚焦单位"))).OnClicked_UObject(this, &ACesiumDISDemoManager::HandleFocusSelectedEntityClicked)
 						]
+					]
 				]
 			]
 		];

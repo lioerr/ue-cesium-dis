@@ -729,6 +729,10 @@ FReply ACesiumDISDemoManager::HandleClearEntitiesClicked()
 		CameraRig->RestoreFreeView(GetWorld() ? GetWorld()->GetFirstPlayerController() : nullptr);
 	}
 	HideSelectedEntityPanel();
+	if (EntityListViewWidget.IsValid())
+	{
+		EntityListViewWidget->ClearSelection();
+	}
 	return FReply::Handled();
 }
 
@@ -811,6 +815,13 @@ FReply ACesiumDISDemoManager::HandleDeselectEntityClicked()
 	}
 	RestoreGameInputMode();
 	HideSelectedEntityPanel();
+
+	// Clear SListView internal selection so re-selecting the same item works
+	if (EntityListViewWidget.IsValid())
+	{
+		EntityListViewWidget->ClearSelection();
+	}
+
 	return FReply::Handled();
 }
 
@@ -1424,6 +1435,19 @@ void ACesiumDISDemoManager::RefreshEntityListItems()
 	if (EntityListViewWidget.IsValid())
 	{
 		EntityListViewWidget->RequestListRefresh();
+
+		// Sync SListView selection with our internal selected entity
+		if (bHasSelectedEntity)
+		{
+			for (const auto& Item : EntityListItems)
+			{
+				if (Item->EntityID == SelectedEntityID)
+				{
+					EntityListViewWidget->SetSelection(Item, ESelectInfo::Direct);
+					break;
+				}
+			}
+		}
 	}
 }
 

@@ -233,13 +233,13 @@ void ACesiumDISDemoManager::Tick(float DeltaTime)
 			ACesiumDISEntityActor* EntityActor = bHasSelectedEntity ? EntityActors.FindRef(SelectedEntityID) : nullptr;
 			if (PlayerController && EntityActor)
 			{
-				float MouseX = 0.0f;
-				float MouseY = 0.0f;
-				PlayerController->GetInputMouseDelta(MouseX, MouseY);
-				if (PlayerController->IsInputKeyDown(EKeys::RightMouseButton))
-				{
-					EntityActor->AddCameraOrbitInput(MouseX * 0.18f, MouseY * 0.18f);
-				}
+			float MouseX = 0.0f;
+			float MouseY = 0.0f;
+			PlayerController->GetInputMouseDelta(MouseX, MouseY);
+			if (PlayerController->IsInputKeyDown(EKeys::LeftMouseButton))
+			{
+				EntityActor->AddCameraOrbitInput(MouseX * 0.18f, MouseY * 0.18f);
+			}
 
 				const float WheelDelta = PlayerController->GetInputAnalogKeyState(EKeys::MouseWheelAxis);
 				if (!FMath::IsNearlyZero(WheelDelta))
@@ -879,47 +879,44 @@ void ACesiumDISDemoManager::CreateStatusPanel()
 			: TEXT("No PDU");
 		const FString WarningText = Status.LastWarning.IsEmpty() ? TEXT("None") : Status.LastWarning;
 
-		return FText::FromString(FString::Printf(
-			TEXT("CESIUM DIS\nStatus: %s\nReceive: %s:%d\nEntities: %d\nLast PDU: %s\nMotion: %s\nWarning: %s"),
-			Status.bListening ? TEXT("Listening") : TEXT("Stopped"),
-			*Status.ListenAddress,
-			Status.ListenPort,
-			Status.TrackedEntityCount,
-			*SecondsText,
-			ModeText,
-			*WarningText));
-	};
+	return FText::FromString(FString::Printf(
+		TEXT("CESIUM DIS | %s | %d 单位 | %s"),
+		Status.bListening ? TEXT("监听中") : TEXT("已停止"),
+		Status.TrackedEntityCount,
+		Status.LastWarning.IsEmpty() ? TEXT("") : *Status.LastWarning.Left(20)
+	));
+};
 
 	StatusPanelWidget =
 		SNew(SOverlay)
 		+ SOverlay::Slot()
-		.HAlign(HAlign_Left)
+		.HAlign(HAlign_Center)
 		.VAlign(VAlign_Top)
-		.Padding(12.0f)
+		.Padding(FMargin(0.0f, 20.0f, 0.0f, 0.0f))
 		[
-			SNew(SBox)
-			.WidthOverride(360.0f)
-			[
-				SNew(SCesiumDISInputBlocker)
-				.BackgroundColor(FLinearColor(0.025f, 0.027f, 0.024f, 1.0f))
-				.Padding(14.0f)
+			SNew(SCesiumDISInputBlocker)
+			.BackgroundColor(FLinearColor(0.0f, 0.0f, 0.0f, 0.4f))
 				[
-					SNew(SVerticalBox)
-					+ SVerticalBox::Slot().AutoHeight()
+					SNew(SBox)
+					.Padding(FMargin(20.0f, 8.0f))
 					[
 						SNew(STextBlock)
 						.Text_Lambda(MakeStatusText)
-						.ColorAndOpacity(FSlateColor(FLinearColor(0.82f, 0.95f, 0.88f, 1.0f)))
-						.Font(FCoreStyle::GetDefaultFontStyle("Mono", 14))
+						.ColorAndOpacity(FSlateColor(FLinearColor(1.0f, 1.0f, 1.0f, 1.0f)))
+						.Font(FCoreStyle::GetDefaultFontStyle("Bold", 13))
 					]
-					+ SVerticalBox::Slot().AutoHeight().Padding(0.0f, 12.0f, 0.0f, 0.0f)
+					+ SOverlay::Slot().HAlign(HAlign_Center).VAlign(VAlign_Bottom).Padding(FMargin(0.0f, 0.0f, 0.0f, 6.0f))
 					[
-						SNew(SButton)
-						.Text(FText::FromString(TEXT("Open DIS Options")))
-						.OnClicked_UObject(this, &ACesiumDISDemoManager::HandleOpenOptionsClicked)
+						SNew(SBox)
+						.Padding(FMargin(15.0f, 4.0f))
+						[
+							SNew(STextBlock)
+							.Text(FText::FromString(TEXT("快捷键: N=自由视角  M=下个单位  Tab=切换相机  O=选项面板")))
+							.ColorAndOpacity(FSlateColor(FLinearColor(1.0f, 1.0f, 1.0f, 0.8f)))
+							.Font(FCoreStyle::GetDefaultFontStyle("Mono", 10))
+						]
 					]
 				]
-			]
 		];
 
 	ViewportClient->AddViewportWidgetContent(StatusPanelWidget.ToSharedRef(), 100);
@@ -1011,16 +1008,7 @@ void ACesiumDISDemoManager::CreateEntitiesPanel()
 							SNew(SButton).Text(FText::FromString(TEXT("切换相机 (Tab)"))).OnClicked_UObject(this, &ACesiumDISDemoManager::HandleSwitchCameraClicked)
 						]
 					]
-					+ SVerticalBox::Slot().AutoHeight().Padding(0.0f, 6.0f, 0.0f, 0.0f)
-					[
-						SNew(STextBlock)
-						.Text(FText::FromString(TEXT("快捷键: N=自由视角  M=下个单位  Tab=切换相机  O=选项面板\nWASD=自由飞行  右键拖拽=环绕  滚轮=缩放/调速")))
-						.ColorAndOpacity(FSlateColor(FLinearColor(0.55f, 0.65f, 0.58f, 1.0f)))
-						.Font(FCoreStyle::GetDefaultFontStyle("Mono", 10))
-					]
 				]
-			]
-		];
 
 	SelectedEntityPanelWidget =
 		SNew(SOverlay)

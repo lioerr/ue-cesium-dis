@@ -37,6 +37,12 @@ ACesiumDISEntityActor::ACesiumDISEntityActor()
 	Label->SetupAttachment(Root);
 	Label->SetHorizontalAlignment(EHTA_Center);
 	Label->SetWorldSize(90.0f);
+	Label->SetVerticalAlignment(EVRTA_TextCenter);
+	Label->SetVisibility(false);
+	// Billboard: label always faces the camera, not the aircraft's orientation
+	Label->SetVirtualOrientation(true);
+	Label->SetCastShadow(false);
+	Label->SetForwardAxis(ETextRenderComponent::FaceCamera);
 
 	GlobeAnchor = CreateDefaultSubobject<UCesiumGlobeAnchorComponent>(TEXT("CesiumGlobeAnchor"));
 	GlobeAnchor->SetAdjustOrientationForGlobeWhenMoving(true);
@@ -185,13 +191,13 @@ void ACesiumDISEntityActor::SetVisualizationOptions(bool bInShowLabels, bool bIn
 
 void ACesiumDISEntityActor::AddCameraOrbitInput(float YawDelta, float PitchDelta)
 {
-	TargetOrbitYawDegrees += YawDelta;
-	TargetOrbitPitchDegrees = FMath::Clamp(TargetOrbitPitchDegrees + PitchDelta, -85.0f, 10.0f);
+	TargetOrbitYawDegrees += YawDelta * OrbitRotationSensitivity;
+	TargetOrbitPitchDegrees = FMath::Clamp(TargetOrbitPitchDegrees + PitchDelta * OrbitRotationSensitivity, -85.0f, 10.0f);
 }
 
 void ACesiumDISEntityActor::AddCameraZoomInput(float ZoomDelta)
 {
-	TargetCameraDistance = FMath::Clamp(TargetCameraDistance + ZoomDelta, 250.0f, 12000.0f);
+	TargetCameraDistance = FMath::Clamp(TargetCameraDistance + ZoomDelta * ZoomSensitivity, 250.0f, 12000.0f);
 }
 
 void ACesiumDISEntityActor::UpdateFollowCameraTransform(float DeltaTime)

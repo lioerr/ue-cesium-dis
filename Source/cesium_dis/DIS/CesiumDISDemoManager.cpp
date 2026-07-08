@@ -221,22 +221,20 @@ void ACesiumDISDemoManager::Tick(float DeltaTime)
 	RemoveStaleEntities();
 	RefreshEntityListItems();
 
-	// Pawn 碰撞调整（一次性）：禁用胶囊体碰撞使相机能自由飞行到任何高度
+	// Pawn 碰撞调整（一次性）：禁用所有碰撞组件使相机能自由飞行到任何高度
+	// GlobeAwareDefaultPawn 继承自 ADefaultPawn，使用 USphereComponent（非 UCapsuleComponent）
+	// 因此需要遍历所有 UPrimitiveComponent 来彻底禁用碰撞
 	if (!bPawnCollisionAdjusted)
 	{
 		if (APlayerController* PC = GetWorld() ? GetWorld()->GetFirstPlayerController() : nullptr)
 		{
 			if (APawn* Pawn = PC->GetPawn())
 			{
-				// 禁用胶囊体碰撞，允许相机自由下降到地面
-				if (UCapsuleComponent* Capsule = Pawn->FindComponentByClass<UCapsuleComponent>())
+				TArray<UPrimitiveComponent*> PrimitiveComponents;
+				Pawn->GetComponents<UPrimitiveComponent>(PrimitiveComponents);
+				for (UPrimitiveComponent* PrimComp : PrimitiveComponents)
 				{
-					Capsule->SetCollisionEnabled(ECollisionEnabled::NoCollision);
-				}
-				// 同时禁用 Mesh 组件碰撞（如果存在）
-				if (UMeshComponent* PawnMesh = Pawn->FindComponentByClass<UMeshComponent>())
-				{
-					PawnMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+					PrimComp->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 				}
 				bPawnCollisionAdjusted = true;
 			}

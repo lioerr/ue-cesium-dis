@@ -20,7 +20,7 @@ bool UCesiumDISEntityVisualSettings::ResolveFromMappings(const TArray<FCesiumDIS
 			OutProfile.Marking = TEXT("*");
 			OutProfile.EntityTypeFilter = Mapping.EntityType;
 			OutProfile.StaticMesh = Mapping.StaticMesh.LoadSynchronous();
-			OutProfile.RuntimeGlbPath = Mapping.RuntimeGlbPath;
+			OutProfile.SkeletalMesh = Mapping.SkeletalMesh.LoadSynchronous();
 			OutProfile.Scale = Mapping.Scale;
 			OutProfile.LabelOffset = Mapping.LabelOffset;
 			return true;
@@ -52,9 +52,9 @@ void UCesiumDISEntityVisualSettings::ValidateMappings(const TArray<FCesiumDISEnt
 		}
 		SeenEntityTypes.Add(EntityTypeKey);
 
-		if (Mapping.StaticMesh.IsNull() && Mapping.RuntimeGlbPath.IsEmpty() && Mapping.ActorClass.IsNull())
+		if (Mapping.StaticMesh.IsNull() && Mapping.SkeletalMesh.IsNull())
 		{
-			OutWarnings.Add(FString::Printf(TEXT("Visual mapping has no mesh, GLB, or actor class: %s"), *EntityTypeKey));
+			OutWarnings.Add(FString::Printf(TEXT("Visual mapping has no static or skeletal mesh: %s"), *EntityTypeKey));
 		}
 
 		const FSoftObjectPath StaticMeshPath = Mapping.StaticMesh.ToSoftObjectPath();
@@ -67,14 +67,14 @@ void UCesiumDISEntityVisualSettings::ValidateMappings(const TArray<FCesiumDISEnt
 			OutWarnings.Add(FString::Printf(TEXT("Visual mapping has unresolved static mesh: %s -> %s"), *EntityTypeKey, *Mapping.StaticMesh.ToString()));
 		}
 
-		const FSoftObjectPath ActorClassPath = Mapping.ActorClass.ToSoftObjectPath();
-		if (!Mapping.ActorClass.IsNull() && !ActorClassPath.IsValid())
+		const FSoftObjectPath SkeletalMeshPath = Mapping.SkeletalMesh.ToSoftObjectPath();
+		if (!Mapping.SkeletalMesh.IsNull() && !SkeletalMeshPath.IsValid())
 		{
-			OutWarnings.Add(FString::Printf(TEXT("Visual mapping has invalid actor class path: %s"), *EntityTypeKey));
+			OutWarnings.Add(FString::Printf(TEXT("Visual mapping has invalid skeletal mesh path: %s"), *EntityTypeKey));
 		}
-		else if (!Mapping.ActorClass.IsNull() && !DoesSoftObjectPackageExist(ActorClassPath))
+		else if (!Mapping.SkeletalMesh.IsNull() && !DoesSoftObjectPackageExist(SkeletalMeshPath))
 		{
-			OutWarnings.Add(FString::Printf(TEXT("Visual mapping has unresolved actor class: %s -> %s"), *EntityTypeKey, *Mapping.ActorClass.ToString()));
+			OutWarnings.Add(FString::Printf(TEXT("Visual mapping has unresolved skeletal mesh: %s -> %s"), *EntityTypeKey, *Mapping.SkeletalMesh.ToString()));
 		}
 	}
 }

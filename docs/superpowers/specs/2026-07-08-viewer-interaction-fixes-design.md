@@ -70,6 +70,8 @@
    - 移除上述三个方法的实现
    - 从 `BindKeyboardShortcuts()` 中移除 `SwitchCamera` 绑定
    - 从 `CreateEntitiesPanel()` 中移除"世界环绕"和"切换相机 (Tab)"按钮
+   - `Tick()` 中将 `if (Mode == LocalOrbit || Mode == WorldOrbit)` 改为 `if (Mode == LocalOrbit)`
+   - `CreateStatusPanel()` 的 `MakeStatusText` lambda 中移除 `case ECesiumDISEntityViewMode::WorldOrbit:` 分支
 
 8. **`Config/DefaultInput.ini`**
    - 移除 `SwitchCamera` Action 映射
@@ -259,6 +261,26 @@ TEXT("CESIUM DIS | %s | %d 单位 | %s | Keys: N=Free M=Next L=Orbit O=Options")
 
 保持单行格式。
 
+### 2.8 测试文件更新
+
+**文件**: `Source/cesium_dis/Private/Tests/CesiumDISCameraModeTests.cpp`
+
+移除引用 `WorldOrbit` 的测试用例：
+
+1. **`FCesiumDISCameraModeTextTest`** — 移除第 14 行：
+   ```cpp
+   // 移除:
+   TestEqual(TEXT("World orbit text"), CesiumDISEntityViewModeToText(ECesiumDISEntityViewMode::WorldOrbit), FString(TEXT("世界环绕")));
+   ```
+
+2. **`FCesiumDISCameraModeStateTest`** — 移除第 28-29 行：
+   ```cpp
+   // 移除:
+   Rig->SetViewModeForTest(ECesiumDISEntityViewMode::WorldOrbit);
+   TestEqual(TEXT("WorldOrbit can be selected"), Rig->GetViewMode(), ECesiumDISEntityViewMode::WorldOrbit);
+   ```
+   保留 DirectView 和 FreeFlying 的测试用例。
+
 ---
 
 ## 3. 涉及文件汇总
@@ -275,6 +297,7 @@ TEXT("CESIUM DIS | %s | %d 单位 | %s | Keys: N=Free M=Next L=Orbit O=Options")
 | `Source/.../CesiumDISSettings.h` | 新增 FCesiumDISCameraSettings | #3 |
 | `Source/.../CesiumDISDemoManager.h` | 移除旧方法声明；新增 L 键方法和灵敏度成员 | #3, #4, #5 |
 | `Source/.../CesiumDISDemoManager.cpp` | 主要改动文件：修复 Tick、更新 UI、移除功能 | #3, #4, #5, #6, #7 |
+| `Source/.../Private/Tests/CesiumDISCameraModeTests.cpp` | 移除 WorldOrbit 相关测试用例 | #4 |
 
 ---
 

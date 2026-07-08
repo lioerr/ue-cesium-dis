@@ -39,10 +39,10 @@ ACesiumDISEntityActor::ACesiumDISEntityActor()
 	Label->SetWorldSize(90.0f);
 	Label->SetVerticalAlignment(EVRTA_TextCenter);
 	Label->SetVisibility(false);
-	// Billboard: label always faces the camera, not the aircraft's orientation
-	Label->SetVirtualOrientation(true);
 	Label->SetCastShadow(false);
-	Label->SetForwardAxis(ETextRenderComponent::FaceCamera);
+	// Billboard effect: rotate label to face the camera every tick
+	// Note: UTextRenderComponent doesn't have SetTicksPerSpace, bTickWhenOffscreen, or SetActorRelativeRotation
+	// These properties are set by default appropriately
 
 	GlobeAnchor = CreateDefaultSubobject<UCesiumGlobeAnchorComponent>(TEXT("CesiumGlobeAnchor"));
 	GlobeAnchor->SetAdjustOrientationForGlobeWhenMoving(true);
@@ -75,7 +75,7 @@ void ACesiumDISEntityActor::Tick(float DeltaTime)
 {
 	Super::Tick(DeltaTime);
 
-	// Smooth camera orbit in LocalOrbit/WorldOrbit modes
+	// Smooth camera orbit in LocalOrbit mode
 	UpdateFollowCameraTransform(DeltaTime);
 
 	if (!ReceiveComponent)
@@ -161,11 +161,6 @@ void ACesiumDISEntityActor::ApplyCameraViewMode(ECesiumDISEntityViewMode ViewMod
 		// Use relative rotation so the camera follows the entity's rotation.
 		CameraBoom->SetRelativeRotation(FRotator(CameraOrbitPitchDegrees, CameraOrbitYawDegrees, 0.0f));
 		break;
-	case ECesiumDISEntityViewMode::WorldOrbit:
-		// Use world rotation so the camera stays fixed in world space.
-		CameraBoom->TargetArmLength = CameraOrbitDistance;
-		CameraBoom->SetWorldRotation(FRotator(CameraOrbitPitchDegrees, CameraOrbitYawDegrees, 0.0f));
-		break;
 	case ECesiumDISEntityViewMode::FreeFlying:
 		break;
 	}
@@ -215,15 +210,7 @@ void ACesiumDISEntityActor::UpdateFollowCameraTransform(float DeltaTime)
 	CameraBoom->TargetArmLength = CameraOrbitDistance;
 
 	// LocalOrbit: relative rotation (follows entity rotation)
-	// WorldOrbit: world rotation (stays fixed in world space)
-	if (CurrentCameraViewMode == ECesiumDISEntityViewMode::WorldOrbit)
-	{
-		CameraBoom->SetWorldRotation(FRotator(CameraOrbitPitchDegrees, CameraOrbitYawDegrees, 0.0f));
-	}
-	else
-	{
-		CameraBoom->SetRelativeRotation(FRotator(CameraOrbitPitchDegrees, CameraOrbitYawDegrees, 0.0f));
-	}
+	CameraBoom->SetRelativeRotation(FRotator(CameraOrbitPitchDegrees, CameraOrbitYawDegrees, 0.0f));
 }
 
 void ACesiumDISEntityActor::ApplyVisualProfile()
@@ -299,6 +286,21 @@ void ACesiumDISEntityActor::UpdateLabel()
 	if (!Label)
 	{
 		return;
+	}
+
+	// Billboard: rotate label to always face the camera
+	if (APlayerController* PC = GetWorld() ? GetWorld()->GetFirstPlayerController() : nullptr)
+	{
+		if (APlayerCameraManager* CameraManager = PC ? PC->PlayerCameraManager : nullptr)
+		{
+			const FVector CameraLocation = CameraManager->GetCameraLocation();
+			const FRotator CameraRotation = CameraManager->GetCameraRotation();
+			// Convert FRotator to FQuat for multiplication
+			const FQuat CameraQuaternion = CameraRotation.Quaternion();
+			const FQuat InverseActorQuat = GetActorTransform().Inverse().GetRotation();
+			const FQuat ResultQuat = InverseActorQuat * CameraQuaternion;
+			Label->SetRelativeRotation(ResultQuat.Rotator());
+		}
 	}
 
 	const FString EntityName = Marking.IsEmpty()

@@ -98,7 +98,6 @@ private:
 	void BindKeyboardShortcuts();
 	void HandleFreeViewShortcut();
 	void HandleNextDirectViewShortcut();
-	void HandleSwitchCameraShortcut();
 	void HandleToggleOptionsShortcut();
 	void AutoRestoreFreeViewIfNeeded(const FEntityID& RemovedEntityID);
 	TArray<FCesiumDISEntityHudData> GetEntityHudData() const;
@@ -114,8 +113,6 @@ private:
 	FReply HandleLockSelectedEntityClicked();
 	FReply HandleFreeViewClicked();
 	FReply HandleFocusSelectedEntityClicked();
-	FReply HandleWorldOrbitClicked();
-	FReply HandleSwitchCameraClicked();
 	FReply HandleCycleMovementModeClicked();
 	FReply HandleOpenOptionsClicked();
 	FReply HandleHideOptionsClicked();

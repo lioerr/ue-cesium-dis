@@ -134,7 +134,6 @@ void ACesiumDISDemoManager::BindKeyboardShortcuts()
 
 	PC->InputComponent->BindAction(TEXT("FreeView"), IE_Pressed, this, &ACesiumDISDemoManager::HandleFreeViewShortcut);
 	PC->InputComponent->BindAction(TEXT("NextDirectView"), IE_Pressed, this, &ACesiumDISDemoManager::HandleNextDirectViewShortcut);
-	PC->InputComponent->BindAction(TEXT("SwitchCamera"), IE_Pressed, this, &ACesiumDISDemoManager::HandleSwitchCameraShortcut);
 	PC->InputComponent->BindAction(TEXT("ToggleOptions"), IE_Pressed, this, &ACesiumDISDemoManager::HandleToggleOptionsShortcut);
 }
 
@@ -155,25 +154,6 @@ void ACesiumDISDemoManager::HandleNextDirectViewShortcut()
 				CameraRig->SetViewMode(PC, EntityActor, ECesiumDISEntityViewMode::DirectView);
 			}
 		}
-	}
-}
-
-void ACesiumDISDemoManager::HandleSwitchCameraShortcut()
-{
-	if (ACesiumDISEntityActor* EntityActor = bHasSelectedEntity ? EntityActors.FindRef(SelectedEntityID) : nullptr)
-	{
-		if (APlayerController* PC = GetWorld() ? GetWorld()->GetFirstPlayerController() : nullptr)
-		{
-			if (CameraRig)
-			{
-				CameraRig->CycleViewMode(PC, EntityActor);
-			}
-		}
-	}
-	else
-	{
-		// No entity selected yet — select the first one and enter Direct View.
-		HandleNextDirectViewShortcut();
 	}
 }
 
@@ -222,12 +202,12 @@ void ACesiumDISDemoManager::Tick(float DeltaTime)
 	Super::Tick(DeltaTime);
 	RemoveStaleEntities();
 
-	// Handle mouse input for both LocalOrbit and WorldOrbit modes.
+	// Handle mouse input for LocalOrbit mode.
 	// In FreeFlying mode, the GlobeAwareDefaultPawn handles all input.
 	if (CameraRig)
 	{
 		const ECesiumDISEntityViewMode Mode = CameraRig->GetViewMode();
-		if (Mode == ECesiumDISEntityViewMode::LocalOrbit || Mode == ECesiumDISEntityViewMode::WorldOrbit)
+		if (Mode == ECesiumDISEntityViewMode::LocalOrbit)
 		{
 			APlayerController* PlayerController = GetWorld() ? GetWorld()->GetFirstPlayerController() : nullptr;
 			ACesiumDISEntityActor* EntityActor = bHasSelectedEntity ? EntityActors.FindRef(SelectedEntityID) : nullptr;
@@ -754,24 +734,6 @@ FReply ACesiumDISDemoManager::HandleFocusSelectedEntityClicked()
 	return FReply::Handled();
 }
 
-FReply ACesiumDISDemoManager::HandleWorldOrbitClicked()
-{
-	ACesiumDISEntityActor* EntityActor = bHasSelectedEntity ? EntityActors.FindRef(SelectedEntityID) : nullptr;
-	APlayerController* PlayerController = GetWorld() ? GetWorld()->GetFirstPlayerController() : nullptr;
-	if (EntityActor && PlayerController && CameraRig)
-	{
-		CameraRig->SetViewMode(PlayerController, EntityActor, ECesiumDISEntityViewMode::WorldOrbit);
-		EnableUiInputMode();
-	}
-	return FReply::Handled();
-}
-
-FReply ACesiumDISDemoManager::HandleSwitchCameraClicked()
-{
-	HandleSwitchCameraShortcut();
-	return FReply::Handled();
-}
-
 FReply ACesiumDISDemoManager::HandleCycleMovementModeClicked()
 {
 	switch (MovementMode)
@@ -852,7 +814,8 @@ void ACesiumDISDemoManager::CreateStatusPanel()
 	}
 
 	TWeakObjectPtr<ACesiumDISDemoManager> WeakThis(this);
-	auto MakeStatusText = [WeakThis]() -> FText
+	TWeakObjectPtr<UCesiumDISCameraRigComponent> WeakCameraRig(CameraRig);
+	auto MakeStatusText = [WeakThis, WeakCameraRig]() -> FText
 	{
 		if (!WeakThis.IsValid())
 		{
@@ -879,11 +842,30 @@ void ACesiumDISDemoManager::CreateStatusPanel()
 			: TEXT("No PDU");
 		const FString WarningText = Status.LastWarning.IsEmpty() ? TEXT("None") : Status.LastWarning;
 
+	// 获取当前视角模式文本
+	FString ViewModeText = TEXT("Free");
+	if (Status.TrackedEntityCount > 0 && WeakCameraRig.IsValid() && WeakCameraRig->GetTrackedEntity())
+	{
+		const ECesiumDISEntityViewMode CurrentMode = WeakCameraRig->GetViewMode();
+		switch (CurrentMode)
+		{
+		case ECesiumDISEntityViewMode::DirectView:
+			ViewModeText = TEXT("Direct");
+			break;
+	case ECesiumDISEntityViewMode::LocalOrbit:
+			ViewModeText = TEXT("Orbit");
+			break;
+	default:
+			ViewModeText = TEXT("Free");
+			break;
+		}
+	}
+
 	return FText::FromString(FString::Printf(
-		TEXT("CESIUM DIS | %s | %d 单位 | %s"),
+		TEXT("CESIUM DIS | %s | %d 单位 | %s | Keys: N=Free M=Next Tab=Switch O=Orbit"),
 		Status.bListening ? TEXT("监听中") : TEXT("已停止"),
 		Status.TrackedEntityCount,
-		Status.LastWarning.IsEmpty() ? TEXT("") : *Status.LastWarning.Left(20)
+		*ViewModeText
 	));
 };
 
@@ -893,31 +875,20 @@ void ACesiumDISDemoManager::CreateStatusPanel()
 		.HAlign(HAlign_Center)
 		.VAlign(VAlign_Top)
 		.Padding(FMargin(0.0f, 20.0f, 0.0f, 0.0f))
-		[
-			SNew(SCesiumDISInputBlocker)
-			.BackgroundColor(FLinearColor(0.0f, 0.0f, 0.0f, 0.4f))
+			[
+				SNew(SCesiumDISInputBlocker)
+				.BackgroundColor(FLinearColor(0.0f, 0.0f, 0.0f, 0.4f))
 				[
 					SNew(SBox)
-					.Padding(FMargin(20.0f, 8.0f))
+					.Padding(20.0f, 8.0f, 20.0f, 8.0f)
 					[
 						SNew(STextBlock)
 						.Text_Lambda(MakeStatusText)
 						.ColorAndOpacity(FSlateColor(FLinearColor(1.0f, 1.0f, 1.0f, 1.0f)))
 						.Font(FCoreStyle::GetDefaultFontStyle("Bold", 13))
 					]
-					+ SOverlay::Slot().HAlign(HAlign_Center).VAlign(VAlign_Bottom).Padding(FMargin(0.0f, 0.0f, 0.0f, 6.0f))
-					[
-						SNew(SBox)
-						.Padding(FMargin(15.0f, 4.0f))
-						[
-							SNew(STextBlock)
-							.Text(FText::FromString(TEXT("快捷键: N=自由视角  M=下个单位  Tab=切换相机  O=选项面板")))
-							.ColorAndOpacity(FSlateColor(FLinearColor(1.0f, 1.0f, 1.0f, 0.8f)))
-							.Font(FCoreStyle::GetDefaultFontStyle("Mono", 10))
-						]
-					]
 				]
-		];
+			];
 
 	ViewportClient->AddViewportWidgetContent(StatusPanelWidget.ToSharedRef(), 100);
 	EnableUiInputMode();
@@ -999,16 +970,9 @@ void ACesiumDISDemoManager::CreateEntitiesPanel()
 						[
 							SNew(SButton).Text(FText::FromString(TEXT("聚焦单位"))).OnClicked_UObject(this, &ACesiumDISDemoManager::HandleFocusSelectedEntityClicked)
 						]
-						+ SUniformGridPanel::Slot(0, 2)
-						[
-							SNew(SButton).Text(FText::FromString(TEXT("世界环绕"))).OnClicked_UObject(this, &ACesiumDISDemoManager::HandleWorldOrbitClicked)
-						]
-						+ SUniformGridPanel::Slot(1, 2)
-						[
-							SNew(SButton).Text(FText::FromString(TEXT("切换相机 (Tab)"))).OnClicked_UObject(this, &ACesiumDISDemoManager::HandleSwitchCameraClicked)
-						]
-					]
 				]
+			]
+		];
 
 	SelectedEntityPanelWidget =
 		SNew(SOverlay)

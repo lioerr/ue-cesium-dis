@@ -48,35 +48,3 @@ void UCesiumDISCameraRigComponent::RestoreFreeView(APlayerController* PlayerCont
 	}
 }
 
-ECesiumDISEntityViewMode UCesiumDISCameraRigComponent::CycleViewMode(APlayerController* PlayerController, ACesiumDISEntityActor* EntityActor)
-{
-	if (!PlayerController || !EntityActor)
-	{
-		return ViewMode;
-	}
-
-	// If currently in FreeFlying, start from DirectView.
-	ECesiumDISEntityViewMode BaseMode = (ViewMode == ECesiumDISEntityViewMode::FreeFlying)
-		? ECesiumDISEntityViewMode::DirectView
-		: ViewMode;
-
-	ECesiumDISEntityViewMode NextMode;
-	switch (BaseMode)
-	{
-	case ECesiumDISEntityViewMode::DirectView:
-		NextMode = ECesiumDISEntityViewMode::LocalOrbit;
-		break;
-	case ECesiumDISEntityViewMode::LocalOrbit:
-		NextMode = ECesiumDISEntityViewMode::WorldOrbit;
-		break;
-	case ECesiumDISEntityViewMode::WorldOrbit:
-		NextMode = ECesiumDISEntityViewMode::DirectView;
-		break;
-	default:
-		NextMode = ECesiumDISEntityViewMode::DirectView;
-		break;
-	}
-
-	SetViewMode(PlayerController, EntityActor, NextMode);
-	return NextMode;
-}

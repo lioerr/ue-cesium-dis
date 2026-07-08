@@ -16,9 +16,6 @@ public:
 	void SetViewMode(APlayerController* PlayerController, ACesiumDISEntityActor* EntityActor, ECesiumDISEntityViewMode NewMode);
 	void RestoreFreeView(APlayerController* PlayerController);
 
-	/** Cycle through DirectView -> LocalOrbit -> WorldOrbit -> DirectView. Returns the new mode. */
-	ECesiumDISEntityViewMode CycleViewMode(APlayerController* PlayerController, ACesiumDISEntityActor* EntityActor);
-
 	ECesiumDISEntityViewMode GetViewMode() const { return ViewMode; }
 
 	/** Returns the currently tracked entity, or nullptr if in FreeFlying mode. */

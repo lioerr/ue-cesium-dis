@@ -78,6 +78,9 @@ void ACesiumDISEntityActor::Tick(float DeltaTime)
 	// Smooth camera orbit in LocalOrbit mode
 	UpdateFollowCameraTransform(DeltaTime);
 
+	// Billboard: update label orientation every frame to face camera
+	UpdateLabel();
+
 	if (!ReceiveComponent)
 	{
 		return;

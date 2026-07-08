@@ -13,6 +13,7 @@
 #include "Framework/Application/SlateApplication.h"
 #include "GameFramework/PlayerController.h"
 #include "GameFramework/SpringArmComponent.h"
+#include "Components/InputComponent.h"
 #include "DISClassEnumMappings.h"
 #include "PDUProcessor.h"
 #include "Widgets/Input/SButton.h"
@@ -119,6 +120,85 @@ void ACesiumDISDemoManager::BeginPlay()
 	CreateOptionsPanel();
 	CreateStatusPanel();
 	CreateEntitiesPanel();
+
+	BindKeyboardShortcuts();
+}
+
+void ACesiumDISDemoManager::BindKeyboardShortcuts()
+{
+	APlayerController* PC = GetWorld() ? GetWorld()->GetFirstPlayerController() : nullptr;
+	if (!PC || !PC->InputComponent)
+	{
+		return;
+	}
+
+	PC->InputComponent->BindAction(TEXT("FreeView"), IE_Pressed, this, &ACesiumDISDemoManager::HandleFreeViewShortcut);
+	PC->InputComponent->BindAction(TEXT("NextDirectView"), IE_Pressed, this, &ACesiumDISDemoManager::HandleNextDirectViewShortcut);
+	PC->InputComponent->BindAction(TEXT("SwitchCamera"), IE_Pressed, this, &ACesiumDISDemoManager::HandleSwitchCameraShortcut);
+	PC->InputComponent->BindAction(TEXT("ToggleOptions"), IE_Pressed, this, &ACesiumDISDemoManager::HandleToggleOptionsShortcut);
+}
+
+void ACesiumDISDemoManager::HandleFreeViewShortcut()
+{
+	HandleFreeViewClicked();
+}
+
+void ACesiumDISDemoManager::HandleNextDirectViewShortcut()
+{
+	HandleSelectNextEntityClicked();
+	if (ACesiumDISEntityActor* EntityActor = bHasSelectedEntity ? EntityActors.FindRef(SelectedEntityID) : nullptr)
+	{
+		if (APlayerController* PC = GetWorld() ? GetWorld()->GetFirstPlayerController() : nullptr)
+		{
+			if (CameraRig)
+			{
+				CameraRig->SetViewMode(PC, EntityActor, ECesiumDISEntityViewMode::DirectView);
+			}
+		}
+	}
+}
+
+void ACesiumDISDemoManager::HandleSwitchCameraShortcut()
+{
+	if (ACesiumDISEntityActor* EntityActor = bHasSelectedEntity ? EntityActors.FindRef(SelectedEntityID) : nullptr)
+	{
+		if (APlayerController* PC = GetWorld() ? GetWorld()->GetFirstPlayerController() : nullptr)
+		{
+			if (CameraRig)
+			{
+				CameraRig->CycleViewMode(PC, EntityActor);
+			}
+		}
+	}
+	else
+	{
+		// No entity selected yet — select the first one and enter Direct View.
+		HandleNextDirectViewShortcut();
+	}
+}
+
+void ACesiumDISDemoManager::HandleToggleOptionsShortcut()
+{
+	if (OptionsPanelWidget.IsValid())
+	{
+		DestroyOptionsPanel();
+	}
+	else
+	{
+		CreateOptionsPanel();
+	}
+}
+
+void ACesiumDISDemoManager::AutoRestoreFreeViewIfNeeded(const FEntityID& RemovedEntityID)
+{
+	if (bHasSelectedEntity && RemovedEntityID == SelectedEntityID)
+	{
+		if (CameraRig && CameraRig->GetViewMode() != ECesiumDISEntityViewMode::FreeFlying)
+		{
+			CameraRig->RestoreFreeView(GetWorld() ? GetWorld()->GetFirstPlayerController() : nullptr);
+		}
+		bHasSelectedEntity = false;
+	}
 }
 
 void ACesiumDISDemoManager::EndPlay(const EEndPlayReason::Type EndPlayReason)
@@ -142,24 +222,30 @@ void ACesiumDISDemoManager::Tick(float DeltaTime)
 	Super::Tick(DeltaTime);
 	RemoveStaleEntities();
 
-	if (CameraRig && CameraRig->GetViewMode() == ECesiumDISEntityViewMode::LocalOrbit)
+	// Handle mouse input for both LocalOrbit and WorldOrbit modes.
+	// In FreeFlying mode, the GlobeAwareDefaultPawn handles all input.
+	if (CameraRig)
 	{
-		APlayerController* PlayerController = GetWorld() ? GetWorld()->GetFirstPlayerController() : nullptr;
-		ACesiumDISEntityActor* EntityActor = bHasSelectedEntity ? EntityActors.FindRef(SelectedEntityID) : nullptr;
-		if (PlayerController && EntityActor)
+		const ECesiumDISEntityViewMode Mode = CameraRig->GetViewMode();
+		if (Mode == ECesiumDISEntityViewMode::LocalOrbit || Mode == ECesiumDISEntityViewMode::WorldOrbit)
 		{
-			float MouseX = 0.0f;
-			float MouseY = 0.0f;
-			PlayerController->GetInputMouseDelta(MouseX, MouseY);
-			if (PlayerController->IsInputKeyDown(EKeys::RightMouseButton))
+			APlayerController* PlayerController = GetWorld() ? GetWorld()->GetFirstPlayerController() : nullptr;
+			ACesiumDISEntityActor* EntityActor = bHasSelectedEntity ? EntityActors.FindRef(SelectedEntityID) : nullptr;
+			if (PlayerController && EntityActor)
 			{
-				EntityActor->AddCameraOrbitInput(MouseX * 0.18f, MouseY * 0.18f);
-			}
+				float MouseX = 0.0f;
+				float MouseY = 0.0f;
+				PlayerController->GetInputMouseDelta(MouseX, MouseY);
+				if (PlayerController->IsInputKeyDown(EKeys::RightMouseButton))
+				{
+					EntityActor->AddCameraOrbitInput(MouseX * 0.18f, MouseY * 0.18f);
+				}
 
-			const float WheelDelta = PlayerController->GetInputAnalogKeyState(EKeys::MouseWheelAxis);
-			if (!FMath::IsNearlyZero(WheelDelta))
-			{
-				EntityActor->AddCameraZoomInput(-WheelDelta * 160.0f);
+				const float WheelDelta = PlayerController->GetInputAnalogKeyState(EKeys::MouseWheelAxis);
+				if (!FMath::IsNearlyZero(WheelDelta))
+				{
+					EntityActor->AddCameraZoomInput(-WheelDelta * 160.0f);
+				}
 			}
 		}
 	}
@@ -267,6 +353,7 @@ void ACesiumDISDemoManager::HandleEntityStateUpdatePDU(FEntityStateUpdatePDU Pdu
 void ACesiumDISDemoManager::HandleRemoveEntityPDU(FRemoveEntityPDU Pdu)
 {
 	const FEntityID Key = Pdu.ReceivingEntityID;
+	AutoRestoreFreeViewIfNeeded(Key);
 	if (ACesiumDISEntityActor* EntityActor = EntityActors.FindRef(Key))
 	{
 		EntityActor->Destroy();
@@ -367,6 +454,7 @@ void ACesiumDISDemoManager::RemoveStaleEntities()
 
 	for (const FEntityID& Key : StaleKeys)
 	{
+		AutoRestoreFreeViewIfNeeded(Key);
 		if (ACesiumDISEntityActor* EntityActor = EntityActors.FindRef(Key))
 		{
 			EntityActor->Destroy();
@@ -666,6 +754,24 @@ FReply ACesiumDISDemoManager::HandleFocusSelectedEntityClicked()
 	return FReply::Handled();
 }
 
+FReply ACesiumDISDemoManager::HandleWorldOrbitClicked()
+{
+	ACesiumDISEntityActor* EntityActor = bHasSelectedEntity ? EntityActors.FindRef(SelectedEntityID) : nullptr;
+	APlayerController* PlayerController = GetWorld() ? GetWorld()->GetFirstPlayerController() : nullptr;
+	if (EntityActor && PlayerController && CameraRig)
+	{
+		CameraRig->SetViewMode(PlayerController, EntityActor, ECesiumDISEntityViewMode::WorldOrbit);
+		EnableUiInputMode();
+	}
+	return FReply::Handled();
+}
+
+FReply ACesiumDISDemoManager::HandleSwitchCameraClicked()
+{
+	HandleSwitchCameraShortcut();
+	return FReply::Handled();
+}
+
 FReply ACesiumDISDemoManager::HandleCycleMovementModeClicked()
 {
 	switch (MovementMode)
@@ -882,7 +988,7 @@ void ACesiumDISDemoManager::CreateEntitiesPanel()
 						SNew(SUniformGridPanel).SlotPadding(4.0f)
 						+ SUniformGridPanel::Slot(0, 0)
 						[
-							SNew(SButton).Text(FText::FromString(TEXT("选择下一个"))).OnClicked_UObject(this, &ACesiumDISDemoManager::HandleSelectNextEntityClicked)
+							SNew(SButton).Text(FText::FromString(TEXT("选择下一个 (M)"))).OnClicked_UObject(this, &ACesiumDISDemoManager::HandleSelectNextEntityClicked)
 						]
 						+ SUniformGridPanel::Slot(1, 0)
 						[
@@ -890,12 +996,27 @@ void ACesiumDISDemoManager::CreateEntitiesPanel()
 						]
 						+ SUniformGridPanel::Slot(0, 1)
 						[
-							SNew(SButton).Text(FText::FromString(TEXT("自由视角"))).OnClicked_UObject(this, &ACesiumDISDemoManager::HandleFreeViewClicked)
+							SNew(SButton).Text(FText::FromString(TEXT("自由视角 (N)"))).OnClicked_UObject(this, &ACesiumDISDemoManager::HandleFreeViewClicked)
 						]
 						+ SUniformGridPanel::Slot(1, 1)
 						[
 							SNew(SButton).Text(FText::FromString(TEXT("聚焦单位"))).OnClicked_UObject(this, &ACesiumDISDemoManager::HandleFocusSelectedEntityClicked)
 						]
+						+ SUniformGridPanel::Slot(0, 2)
+						[
+							SNew(SButton).Text(FText::FromString(TEXT("世界环绕"))).OnClicked_UObject(this, &ACesiumDISDemoManager::HandleWorldOrbitClicked)
+						]
+						+ SUniformGridPanel::Slot(1, 2)
+						[
+							SNew(SButton).Text(FText::FromString(TEXT("切换相机 (Tab)"))).OnClicked_UObject(this, &ACesiumDISDemoManager::HandleSwitchCameraClicked)
+						]
+					]
+					+ SVerticalBox::Slot().AutoHeight().Padding(0.0f, 6.0f, 0.0f, 0.0f)
+					[
+						SNew(STextBlock)
+						.Text(FText::FromString(TEXT("快捷键: N=自由视角  M=下个单位  Tab=切换相机  O=选项面板\nWASD=自由飞行  右键拖拽=环绕  滚轮=缩放/调速")))
+						.ColorAndOpacity(FSlateColor(FLinearColor(0.55f, 0.65f, 0.58f, 1.0f)))
+						.Font(FCoreStyle::GetDefaultFontStyle("Mono", 10))
 					]
 				]
 			]

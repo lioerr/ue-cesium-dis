@@ -95,6 +95,12 @@ private:
 	void DestroyEntitiesPanel();
 	void EnableUiInputMode();
 	void RestoreGameInputMode();
+	void BindKeyboardShortcuts();
+	void HandleFreeViewShortcut();
+	void HandleNextDirectViewShortcut();
+	void HandleSwitchCameraShortcut();
+	void HandleToggleOptionsShortcut();
+	void AutoRestoreFreeViewIfNeeded(const FEntityID& RemovedEntityID);
 	TArray<FCesiumDISEntityHudData> GetEntityHudData() const;
 	FCesiumDISEntityHudData GetSelectedEntityHudData() const;
 	FString ResolveMappedClassName(const FEntityType& EntityType) const;
@@ -108,6 +114,8 @@ private:
 	FReply HandleLockSelectedEntityClicked();
 	FReply HandleFreeViewClicked();
 	FReply HandleFocusSelectedEntityClicked();
+	FReply HandleWorldOrbitClicked();
+	FReply HandleSwitchCameraClicked();
 	FReply HandleCycleMovementModeClicked();
 	FReply HandleOpenOptionsClicked();
 	FReply HandleHideOptionsClicked();

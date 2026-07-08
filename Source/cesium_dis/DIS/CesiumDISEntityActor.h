@@ -60,6 +60,10 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Cesium DIS|Camera", meta = (ClampMin = "100.0"))
 	float CameraOrbitDistance = 1600.0f;
 
+	float TargetOrbitYawDegrees = 0.0f;
+	float TargetOrbitPitchDegrees = -18.0f;
+	float TargetCameraDistance = 1600.0f;
+
 protected:
 	virtual void BeginPlay() override;
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
@@ -94,9 +98,12 @@ protected:
 private:
 	void ApplyVisualProfile();
 	void ApplyStateToCesium(const FEntityStatePDU& Pdu, bool bAllowJumpReset);
-	void UpdateFollowCameraTransform();
+	void UpdateFollowCameraTransform(float DeltaTime);
 	void UpdateLabel();
 	FColor GetForceColor() const;
+
+	/** Tracks the current camera view mode to decide Relative vs World rotation in UpdateFollowCameraTransform. */
+	ECesiumDISEntityViewMode CurrentCameraViewMode = ECesiumDISEntityViewMode::FreeFlying;
 
 	FEntityID EntityID;
 	FString Marking;

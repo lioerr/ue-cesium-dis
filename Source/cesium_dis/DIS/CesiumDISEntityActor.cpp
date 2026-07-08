@@ -69,6 +69,9 @@ void ACesiumDISEntityActor::Tick(float DeltaTime)
 {
 	Super::Tick(DeltaTime);
 
+	// Smooth camera orbit in LocalOrbit/WorldOrbit modes
+	UpdateFollowCameraTransform(DeltaTime);
+
 	if (!ReceiveComponent)
 	{
 		return;
@@ -135,6 +138,8 @@ FCesiumDISEntityHudData ACesiumDISEntityActor::GetHudData(float CurrentWorldTime
 
 void ACesiumDISEntityActor::ApplyCameraViewMode(ECesiumDISEntityViewMode ViewMode)
 {
+	CurrentCameraViewMode = ViewMode;
+
 	if (!CameraBoom)
 	{
 		return;
@@ -147,9 +152,11 @@ void ACesiumDISEntityActor::ApplyCameraViewMode(ECesiumDISEntityViewMode ViewMod
 		CameraBoom->SetRelativeRotation(FRotator(-8.0f, 0.0f, 0.0f));
 		break;
 	case ECesiumDISEntityViewMode::LocalOrbit:
-		UpdateFollowCameraTransform();
+		// Use relative rotation so the camera follows the entity's rotation.
+		CameraBoom->SetRelativeRotation(FRotator(CameraOrbitPitchDegrees, CameraOrbitYawDegrees, 0.0f));
 		break;
 	case ECesiumDISEntityViewMode::WorldOrbit:
+		// Use world rotation so the camera stays fixed in world space.
 		CameraBoom->TargetArmLength = CameraOrbitDistance;
 		CameraBoom->SetWorldRotation(FRotator(CameraOrbitPitchDegrees, CameraOrbitYawDegrees, 0.0f));
 		break;
@@ -178,26 +185,39 @@ void ACesiumDISEntityActor::SetVisualizationOptions(bool bInShowLabels, bool bIn
 
 void ACesiumDISEntityActor::AddCameraOrbitInput(float YawDelta, float PitchDelta)
 {
-	CameraOrbitYawDegrees += YawDelta;
-	CameraOrbitPitchDegrees = FMath::Clamp(CameraOrbitPitchDegrees + PitchDelta, -85.0f, 10.0f);
-	UpdateFollowCameraTransform();
+	TargetOrbitYawDegrees += YawDelta;
+	TargetOrbitPitchDegrees = FMath::Clamp(TargetOrbitPitchDegrees + PitchDelta, -85.0f, 10.0f);
 }
 
 void ACesiumDISEntityActor::AddCameraZoomInput(float ZoomDelta)
 {
-	CameraOrbitDistance = FMath::Clamp(CameraOrbitDistance + ZoomDelta, 250.0f, 12000.0f);
-	UpdateFollowCameraTransform();
+	TargetCameraDistance = FMath::Clamp(TargetCameraDistance + ZoomDelta, 250.0f, 12000.0f);
 }
 
-void ACesiumDISEntityActor::UpdateFollowCameraTransform()
+void ACesiumDISEntityActor::UpdateFollowCameraTransform(float DeltaTime)
 {
 	if (!CameraBoom)
 	{
 		return;
 	}
 
+	// Smooth interpolation toward target values using actual frame time
+	CameraOrbitYawDegrees = FMath::FInterpTo(CameraOrbitYawDegrees, TargetOrbitYawDegrees, DeltaTime, 12.0f);
+	CameraOrbitPitchDegrees = FMath::FInterpTo(CameraOrbitPitchDegrees, TargetOrbitPitchDegrees, DeltaTime, 12.0f);
+	CameraOrbitDistance = FMath::FInterpTo(CameraOrbitDistance, TargetCameraDistance, DeltaTime, 12.0f);
+
 	CameraBoom->TargetArmLength = CameraOrbitDistance;
-	CameraBoom->SetRelativeRotation(FRotator(CameraOrbitPitchDegrees, CameraOrbitYawDegrees, 0.0f));
+
+	// LocalOrbit: relative rotation (follows entity rotation)
+	// WorldOrbit: world rotation (stays fixed in world space)
+	if (CurrentCameraViewMode == ECesiumDISEntityViewMode::WorldOrbit)
+	{
+		CameraBoom->SetWorldRotation(FRotator(CameraOrbitPitchDegrees, CameraOrbitYawDegrees, 0.0f));
+	}
+	else
+	{
+		CameraBoom->SetRelativeRotation(FRotator(CameraOrbitPitchDegrees, CameraOrbitYawDegrees, 0.0f));
+	}
 }
 
 void ACesiumDISEntityActor::ApplyVisualProfile()

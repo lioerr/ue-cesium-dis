@@ -642,57 +642,44 @@ void ACesiumDISEntityActor::SetVisualizationOptions(bool bInShowLabels, bool bIn
 
 ### 7.1 根因
 
-`GlobeAwareDefaultPawn` 继承自 `ADefaultPawn`，其 `UCapsuleComponent` 与 Cesium 3D Tileset 地形碰撞，阻止相机下降到地形以下或接近地面。
+`GlobeAwareDefaultPawn` 继承自 `ADefaultPawn`，其 `UCapsuleComponent`（默认半径 40cm，半高 80cm）与 Cesium 3D Tileset 地形碰撞。由于胶囊体较大，相机（位于 Pawn 中心）无法接近地面，导致最低飞行高度过高。
 
-### 7.2 修复
+### 7.2 修复方案：缩小胶囊体尺寸
 
-在 `ACesiumDISDemoManager::BeginPlay()` 中获取 PlayerPawn 并禁用碰撞：
-
-```cpp
-void ACesiumDISDemoManager::BeginPlay()
-{
-    // ... existing code ...
-
-    // Disable pawn collision to allow free camera movement at any altitude
-    if (APlayerController* PC = GetWorld() ? GetWorld()->GetFirstPlayerController() : nullptr)
-    {
-        if (APawn* Pawn = PC->GetPawn())
-        {
-            if (UPrimitiveComponent* CollisionComp = Pawn->FindComponentByClass<UCapsuleComponent>())
-            {
-                CollisionComp->SetCollisionEnabled(ECollisionEnabled::NoCollision);
-                CollisionComp->SetCollisionProfileName(TEXT("NoCollision"));
-            }
-        }
-    }
-}
-```
+**不禁用碰撞**，而是将胶囊体缩小到极小尺寸（半径 5cm，半高 5cm），使相机能接近地面同时仍被地形阻挡，不会穿透到地下。
 
 由于 `BeginPlay()` 时 Pawn 可能尚未生成，采用 `Tick` 中一次性检查的方式实现：
 
 ```cpp
 // 在 .h 中新增
-bool bPawnCollisionDisabled = false;
+bool bPawnCollisionAdjusted = false;
 
 // 在 Tick 中（RemoveStaleEntities 之后）
-if (!bPawnCollisionDisabled)
+if (!bPawnCollisionAdjusted)
 {
     if (APlayerController* PC = GetWorld() ? GetWorld()->GetFirstPlayerController() : nullptr)
     {
         if (APawn* Pawn = PC->GetPawn())
         {
-            if (UPrimitiveComponent* Comp = Pawn->FindComponentByClass<UCapsuleComponent>())
+            if (UCapsuleComponent* Capsule = Pawn->FindComponentByClass<UCapsuleComponent>())
             {
-                Comp->SetCollisionEnabled(ECollisionEnabled::NoCollision);
-                Comp->SetCollisionProfileName(TEXT("NoCollision"));
+                // 缩小胶囊体：半径 5cm，半高 5cm
+                // 保留碰撞使 Pawn 停在地形表面，不会穿透到地下
+                Capsule->SetCapsuleRadius(5.0f);
+                Capsule->SetCapsuleHalfHeight(5.0f);
             }
-            bPawnCollisionDisabled = true;
+            bPawnCollisionAdjusted = true;
         }
     }
 }
 ```
 
-此代码在每帧 Tick 中检查，直到 Pawn 生成并设置碰撞后停止。一旦 `bPawnCollisionDisabled = true`，后续 Tick 不再执行此逻辑。
+此代码在每帧 Tick 中检查，直到 Pawn 生成并调整胶囊体后停止。一旦 `bPawnCollisionAdjusted = true`，后续 Tick 不再执行此逻辑。
+
+**效果**：
+- 相机可以下降到距地面约 5cm 的位置（相比原来的约 80cm）
+- 碰撞仍然生效，Pawn 接触地形表面时停止，不会穿透到地下
+- 不影响与其他物体的碰撞检测
 
 ---
 
@@ -771,20 +758,61 @@ case ECesiumDISEntityViewMode::Focus:
 
 ---
 
-## 9. 涉及文件汇总
+## 9. 后续扩展指南：添加新的 Entity 映射
+
+当需要为新类型的 DIS 实体添加模型映射时，有两种方式：
+
+### 方式 A：修改 C++ 默认目录（推荐用于项目内置实体）
+
+1. 在 `CesiumDISEntityCatalog.cpp` 的 `MakeDefaultMappings()` 中添加新条目
+2. 使用 `MakeStaticMeshMapping()` 或 `MakeSkeletalMeshMapping()` 函数
+3. 需要查找该实体的 DIS 标准 EntityType 值（EntityKind/Domain/Country/Category/Subcategory/Specific/Extra）
+4. 重新编译项目
+
+示例：
+```cpp
+Mappings.Add(MakeSkeletalMeshMapping(
+    FEntityType(1, 2, 225, 1, 6, 0, 0),  // F-22 Raptor
+    TEXT("/Game/Aircrafts/F22/F22.F22"),
+    1.0f,
+    FVector(0.0f, 0.0f, 420.0f)
+));
+```
+
+### 方式 B：通过配置文件扩展（推荐用于运行时扩展，无需重新编译）
+
+1. 在 `Config/DefaultGame.ini` 的 `[/Script/cesium_dis.CesiumDISEntityVisualSettings]` 段添加 `EntityTypeMappings`
+2. 也可通过编辑器 Project Settings → Cesium DIS Entity Visuals 面板可视化添加
+3. ini 配置优先于默认目录被解析
+
+示例：
+```ini
+[/Script/cesium_dis.CesiumDISEntityVisualSettings]
++EntityTypeMappings=(EntityType=(EntityKind=1,Domain=2,Country=225,Category=1,Subcategory=6,Specific=0,Extra=0),StaticMesh=None,SkeletalMesh=/Game/Aircrafts/F22/F22.F22,Scale=1.0,LabelOffset=(X=0.0,Y=0.0,Z=420.0))
+```
+
+### 查找 DIS EntityType 值
+
+- 参考 GRILL DIS 插件的 `DISEnumerationMappings` 资产
+- 参考 IEEE 1278.1-2012 标准
+- 参考参考项目 `DISForUnrealExample-ue5` 的 `DefaultGame.ini` 中 `DISClassMappings` 段
+- 未找到标准值的实体不强行映射，使用 fallback Cone 显示
+
+---
+
+## 10. 涉及文件汇总
 
 | 文件 | 改动类型 | 涉及部分 |
 |------|----------|----------|
 | `Config/DefaultInput.ini` | 重命名 LocalOrbit→Focus，键位 L→F | Section 8 |
 | `Source/.../CesiumDISCameraTypes.h` | 移除 DirectView/LocalOrbit，新增 Focus | Section 3 |
 | `Source/.../CesiumDISCameraRigComponent.cpp` | RestoreFreeView 恢复标签 | Section 3, 6 |
-| `Source/.../CesiumDISEntityActor.h` | 新增 bPawnCollisionDisabled 相关 | Section 7 |
+| `Source/.../CesiumDISDemoManager.h` | 新增 FEntityListItemData、列表成员、bPawnCollisionAdjusted、方法声明 | Section 4, 5, 7, 8 |
 | `Source/.../CesiumDISEntityActor.cpp` | ApplyCameraViewMode/UpdateFollowCamera 简化 | Section 3, 6 |
 | `Source/.../CesiumDISEntityVisualSettings.h` | 移除 ActorClass/RuntimeGlbPath，新增 SkeletalMesh | Section 2 |
 | `Source/.../CesiumDISEntityVisualSettings.cpp` | ResolveFromMappings/ValidateMappings 更新 | Section 2 |
 | `Source/.../CesiumDISVisualProfile.h` | 移除 RuntimeGlbPath，新增 SkeletalMesh | Section 2 |
 | `Source/.../CesiumDISEntityCatalog.h/.cpp` | 移除 MakeActorMapping，新增 MakeSkeletalMeshMapping，12 条映射 | Section 2 |
-| `Source/.../CesiumDISDemoManager.h` | 新增 FEntityListItemData、列表成员、方法声明 | Section 4, 5, 7, 8 |
 | `Source/.../CesiumDISDemoManager.cpp` | 主要改动文件 | 全部 |
 | `Source/.../Private/Tests/CesiumDISEntityCatalogTests.cpp` | 移除 MakeActorMapping 测试，新增 SkeletalMesh 测试 | Section 2 |
 | `Source/.../Private/Tests/CesiumDISEntityVisualSettingsTests.cpp` | 移除 ActorClass/RuntimeGlbPath 测试 | Section 2 |
@@ -792,9 +820,9 @@ case ECesiumDISEntityViewMode::Focus:
 
 ---
 
-## 10. 测试验证
+## 11. 测试验证
 
-### 10.1 功能测试
+### 11.1 功能测试
 
 | 测试项 | 预期行为 |
 |--------|----------|
@@ -809,7 +837,7 @@ case ECesiumDISEntityViewMode::Focus:
 | 不同 EntityType 的实体 | 显示对应的 StaticMesh 或 SkeletalMesh 模型 |
 | 未匹配 EntityType 的实体 | 使用 fallback Cone，日志提示 |
 
-### 10.2 回归测试
+### 11.2 回归测试
 
 - 网络监听/停止功能正常
 - 实体接收和显示正常
@@ -820,7 +848,7 @@ case ECesiumDISEntityViewMode::Focus:
 
 ---
 
-## 11. 不在本次范围内的内容
+## 12. 不在本次范围内的内容
 
 - 旧代码移除（`ADISVisualizationManager`、`ADISSmoothEntityActor`、`UCesiumDISStatusWidget`）
 - 未知 EntityType 资产的手动查找（F22、AWACS、Su-30、Tu-95、SA-2、SCUD、SNR-75、Stryker、Bradley、M923、MLRS Smerch）
@@ -831,7 +859,7 @@ case ECesiumDISEntityViewMode::Focus:
 
 ---
 
-## 12. 验收标准
+## 13. 验收标准
 
 1. 不同 DIS EntityType 的 PDU 能显示对应的 StaticMesh 或 SkeletalMesh 模型
 2. 默认目录包含 12 条有效映射，无引用不存在资产的条目
@@ -841,6 +869,6 @@ case ECesiumDISEntityViewMode::Focus:
 6. 聚焦模式下仅被聚焦单位标题隐藏，其他单位标题正常显示
 7. 自由视角模式下全部单位标题正常显示
 8. "取消选中"取消选中状态、聚焦状态、隐藏左侧面板
-9. 自由视角模式下相机可下降到任意高度，不受地形碰撞限制
+9. 自由视角模式下相机可下降到接近地面位置，碰撞地形表面时停止，不会穿透到地下
 10. UI 仅保留 4 个按钮：选择下一个、聚焦单位、自由视角、取消选中
 11. 所有现有测试通过，新增测试覆盖 Focus 模式和 SkeletalMesh 映射

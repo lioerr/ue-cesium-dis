@@ -111,6 +111,13 @@ private:
 	/** Tracks the current camera view mode to decide Relative vs World rotation in UpdateFollowCameraTransform. */
 	ECesiumDISEntityViewMode CurrentCameraViewMode = ECesiumDISEntityViewMode::FreeFlying;
 
+	/** Whether labels should be visible (controlled by settings). */
+	bool bShowLabels = true;
+
+	/** Smoothed ECEF position for DeadReckoningSmoothed mode to prevent stuttering. */
+	FVector SmoothedEcefLocation = FVector::ZeroVector;
+	bool bHasSmoothedLocation = false;
+
 	FEntityID EntityID;
 	FString Marking;
 	EForceID ForceID = EForceID::Other;

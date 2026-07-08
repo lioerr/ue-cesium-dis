@@ -221,17 +221,22 @@ void ACesiumDISDemoManager::Tick(float DeltaTime)
 	RemoveStaleEntities();
 	RefreshEntityListItems();
 
-	// Pawn 碰撞调整（一次性）：缩小胶囊体使相机能接近地面
+	// Pawn 碰撞调整（一次性）：禁用胶囊体碰撞使相机能自由飞行到任何高度
 	if (!bPawnCollisionAdjusted)
 	{
 		if (APlayerController* PC = GetWorld() ? GetWorld()->GetFirstPlayerController() : nullptr)
 		{
 			if (APawn* Pawn = PC->GetPawn())
 			{
+				// 禁用胶囊体碰撞，允许相机自由下降到地面
 				if (UCapsuleComponent* Capsule = Pawn->FindComponentByClass<UCapsuleComponent>())
 				{
-					Capsule->SetCapsuleRadius(5.0f);
-					Capsule->SetCapsuleHalfHeight(5.0f);
+					Capsule->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+				}
+				// 同时禁用 Mesh 组件碰撞（如果存在）
+				if (UMeshComponent* PawnMesh = Pawn->FindComponentByClass<UMeshComponent>())
+				{
+					PawnMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 				}
 				bPawnCollisionAdjusted = true;
 			}

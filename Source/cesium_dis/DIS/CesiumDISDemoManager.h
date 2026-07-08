@@ -99,6 +99,7 @@ private:
 	void HandleFreeViewShortcut();
 	void HandleNextDirectViewShortcut();
 	void HandleToggleOptionsShortcut();
+	void HandleLocalOrbitShortcut();
 	void AutoRestoreFreeViewIfNeeded(const FEntityID& RemovedEntityID);
 	TArray<FCesiumDISEntityHudData> GetEntityHudData() const;
 	FCesiumDISEntityHudData GetSelectedEntityHudData() const;

@@ -135,6 +135,7 @@ void ACesiumDISDemoManager::BindKeyboardShortcuts()
 	PC->InputComponent->BindAction(TEXT("FreeView"), IE_Pressed, this, &ACesiumDISDemoManager::HandleFreeViewShortcut);
 	PC->InputComponent->BindAction(TEXT("NextDirectView"), IE_Pressed, this, &ACesiumDISDemoManager::HandleNextDirectViewShortcut);
 	PC->InputComponent->BindAction(TEXT("ToggleOptions"), IE_Pressed, this, &ACesiumDISDemoManager::HandleToggleOptionsShortcut);
+	PC->InputComponent->BindAction(TEXT("LocalOrbit"), IE_Pressed, this, &ACesiumDISDemoManager::HandleLocalOrbitShortcut);
 }
 
 void ACesiumDISDemoManager::HandleFreeViewShortcut()
@@ -167,6 +168,11 @@ void ACesiumDISDemoManager::HandleToggleOptionsShortcut()
 	{
 		CreateOptionsPanel();
 	}
+}
+
+void ACesiumDISDemoManager::HandleLocalOrbitShortcut()
+{
+	HandleLockSelectedEntityClicked();
 }
 
 void ACesiumDISDemoManager::AutoRestoreFreeViewIfNeeded(const FEntityID& RemovedEntityID)

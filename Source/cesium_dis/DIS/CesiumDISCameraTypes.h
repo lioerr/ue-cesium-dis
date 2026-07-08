@@ -8,8 +8,7 @@ enum class ECesiumDISEntityViewMode : uint8
 {
 	FreeFlying UMETA(DisplayName = "Free Flying"),
 	DirectView UMETA(DisplayName = "Direct View"),
-	LocalOrbit UMETA(DisplayName = "Orbital View - Local"),
-	WorldOrbit UMETA(DisplayName = "Orbital View - World")
+	LocalOrbit UMETA(DisplayName = "Orbital View - Local")
 };
 
 static FString CesiumDISEntityViewModeToText(ECesiumDISEntityViewMode Mode)
@@ -22,8 +21,6 @@ static FString CesiumDISEntityViewModeToText(ECesiumDISEntityViewMode Mode)
 		return TEXT("直接视角");
 	case ECesiumDISEntityViewMode::LocalOrbit:
 		return TEXT("本地环绕");
-	case ECesiumDISEntityViewMode::WorldOrbit:
-		return TEXT("世界环绕");
 	}
 
 	return TEXT("未知视角");

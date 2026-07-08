@@ -11,7 +11,6 @@ bool FCesiumDISCameraModeTextTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("Free flying text"), CesiumDISEntityViewModeToText(ECesiumDISEntityViewMode::FreeFlying), FString(TEXT("自由飞行")));
 	TestEqual(TEXT("Direct view text"), CesiumDISEntityViewModeToText(ECesiumDISEntityViewMode::DirectView), FString(TEXT("直接视角")));
 	TestEqual(TEXT("Local orbit text"), CesiumDISEntityViewModeToText(ECesiumDISEntityViewMode::LocalOrbit), FString(TEXT("本地环绕")));
-	TestEqual(TEXT("World orbit text"), CesiumDISEntityViewModeToText(ECesiumDISEntityViewMode::WorldOrbit), FString(TEXT("世界环绕")));
 	return true;
 }
 
@@ -25,8 +24,8 @@ bool FCesiumDISCameraModeStateTest::RunTest(const FString& Parameters)
 	Rig->SetViewModeForTest(ECesiumDISEntityViewMode::DirectView);
 	TestEqual(TEXT("DirectView can be selected"), Rig->GetViewMode(), ECesiumDISEntityViewMode::DirectView);
 
-	Rig->SetViewModeForTest(ECesiumDISEntityViewMode::WorldOrbit);
-	TestEqual(TEXT("WorldOrbit can be selected"), Rig->GetViewMode(), ECesiumDISEntityViewMode::WorldOrbit);
+	Rig->SetViewModeForTest(ECesiumDISEntityViewMode::LocalOrbit);
+	TestEqual(TEXT("LocalOrbit can be selected"), Rig->GetViewMode(), ECesiumDISEntityViewMode::LocalOrbit);
 
 	Rig->ClearTrackedEntityForTest();
 	TestEqual(TEXT("Missing tracked entity restores FreeFlying"), Rig->GetViewMode(), ECesiumDISEntityViewMode::FreeFlying);

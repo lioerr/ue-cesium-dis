@@ -15,16 +15,6 @@ FEntityType MakeEntityType(uint8 Kind, uint8 Domain, uint16 Country, uint8 Categ
 	return EntityType;
 }
 
-FCesiumDISEntityTypeVisualMapping MakeActorMapping(const FEntityType& EntityType, const TCHAR* ActorClassPath, float Scale, const FVector& LabelOffset)
-{
-	FCesiumDISEntityTypeVisualMapping Mapping;
-	Mapping.EntityType = EntityType;
-	Mapping.ActorClass = TSoftClassPtr<ACesiumDISEntityActor>(FSoftObjectPath(ActorClassPath));
-	Mapping.Scale = Scale;
-	Mapping.LabelOffset = LabelOffset;
-	return Mapping;
-}
-
 FCesiumDISEntityTypeVisualMapping MakeStaticMeshMapping(const FEntityType& EntityType, const TCHAR* MeshPath, float Scale, const FVector& LabelOffset)
 {
 	FCesiumDISEntityTypeVisualMapping Mapping;
@@ -34,15 +24,37 @@ FCesiumDISEntityTypeVisualMapping MakeStaticMeshMapping(const FEntityType& Entit
 	Mapping.LabelOffset = LabelOffset;
 	return Mapping;
 }
+
+FCesiumDISEntityTypeVisualMapping MakeSkeletalMeshMapping(const FEntityType& EntityType, const TCHAR* MeshPath, float Scale, const FVector& LabelOffset)
+{
+	FCesiumDISEntityTypeVisualMapping Mapping;
+	Mapping.EntityType = EntityType;
+	Mapping.SkeletalMesh = TSoftObjectPtr<USkeletalMesh>(FSoftObjectPath(MeshPath));
+	Mapping.Scale = Scale;
+	Mapping.LabelOffset = LabelOffset;
+	return Mapping;
+}
 }
 
 TArray<FCesiumDISEntityTypeVisualMapping> FCesiumDISEntityCatalog::MakeDefaultMappings()
 {
 	TArray<FCesiumDISEntityTypeVisualMapping> Mappings;
-	Mappings.Add(MakeActorMapping(MakeEntityType(1, 2, 225, 1, 3), TEXT("/Game/Actors/DISEntities/Air/DISEntity_F16.DISEntity_F16_C"), 1.0f, FVector(0.0, 0.0, 420.0)));
-	Mappings.Add(MakeStaticMeshMapping(MakeEntityType(1, 2, 222, 1, 20), TEXT("/Game/Aircrafts/SU33/Meshes/SK_SU_33_D_Flanker.SK_SU_33_D_Flanker"), 1.0f, FVector(0.0, 0.0, 420.0)));
+
+	// Air entities (LabelOffset Z = 420 for aircraft)
+	Mappings.Add(MakeSkeletalMeshMapping(MakeEntityType(1, 2, 225, 2, 4), TEXT("/Game/Aircrafts/A10/Meshes/Warthog.Warthog"), 1.0f, FVector(0.0, 0.0, 420.0)));
+	Mappings.Add(MakeSkeletalMeshMapping(MakeEntityType(1, 2, 225, 20, 1, 4), TEXT("/Game/Aircrafts/AH64/SK_West_Heli_AH64D.SK_West_Heli_AH64D"), 1.0f, FVector(0.0, 0.0, 420.0)));
+	Mappings.Add(MakeStaticMeshMapping(MakeEntityType(1, 2, 225, 4, 1), TEXT("/Game/Aircrafts/C130/Meshes/SM_DFA_Models_Gunship1.SM_DFA_Models_Gunship1"), 1.0f, FVector(0.0, 0.0, 420.0)));
+	Mappings.Add(MakeStaticMeshMapping(MakeEntityType(1, 2, 225, 4, 9), TEXT("/Game/Aircrafts/C17/C-17.C-17"), 1.0f, FVector(0.0, 0.0, 420.0)));
+	Mappings.Add(MakeSkeletalMeshMapping(MakeEntityType(1, 2, 225, 1, 5), TEXT("/Game/Aircrafts/F15C/Meshes/sk_F15c.sk_F15c"), 1.0f, FVector(0.0, 0.0, 420.0)));
+	Mappings.Add(MakeSkeletalMeshMapping(MakeEntityType(1, 2, 225, 1, 3), TEXT("/Game/Aircrafts/F16/meshes/sk_Jet.sk_Jet"), 1.0f, FVector(0.0, 0.0, 420.0)));
+	Mappings.Add(MakeSkeletalMeshMapping(MakeEntityType(1, 2, 225, 1, 9, 3), TEXT("/Game/Aircrafts/F18/SK_West_Fighter_F18C.SK_West_Fighter_F18C"), 1.0f, FVector(0.0, 0.0, 420.0)));
+	Mappings.Add(MakeSkeletalMeshMapping(MakeEntityType(1, 2, 222, 1, 2), TEXT("/Game/Aircrafts/Mig29/meshes/sk_Jet.sk_Jet"), 1.0f, FVector(0.0, 0.0, 420.0)));
+	Mappings.Add(MakeSkeletalMeshMapping(MakeEntityType(1, 2, 225, 50, 34), TEXT("/Game/Aircrafts/MQ9/SkeletalMeshes/MQ9.MQ9"), 1.0f, FVector(0.0, 0.0, 420.0)));
+	Mappings.Add(MakeSkeletalMeshMapping(MakeEntityType(1, 2, 222, 1, 20), TEXT("/Game/Aircrafts/SU33/Meshes/SK_SU_33_D_Flanker.SK_SU_33_D_Flanker"), 1.0f, FVector(0.0, 0.0, 420.0)));
+
+	// Ground entities (LabelOffset Z = 300 for ground vehicles)
 	Mappings.Add(MakeStaticMeshMapping(MakeEntityType(1, 1, 222, 28, 6, 2), TEXT("/Game/GroundUnits/SA-6/SA-6.SA-6"), 1.0f, FVector(0.0, 0.0, 300.0)));
-	Mappings.Add(MakeStaticMeshMapping(MakeEntityType(3, 1, 225, 4, 0), TEXT("/Game/GroundUnits/M-1973/Meshes/SK_East_SPG_2S3Akatsia.SK_East_SPG_2S3Akatsia"), 1.0f, FVector(0.0, 0.0, 300.0)));
-	Mappings.Add(MakeActorMapping(MakeEntityType(3, 1, 222, 19, 0), TEXT("/Game/Actors/DISEntities/Ground/DISEntity_Soldier.DISEntity_Soldier_C"), 1.0f, FVector(0.0, 0.0, 220.0)));
+	Mappings.Add(MakeSkeletalMeshMapping(MakeEntityType(3, 1, 225, 4, 0), TEXT("/Game/GroundUnits/M-1973/Meshes/SK_East_SPG_2S3Akatsia.SK_East_SPG_2S3Akatsia"), 1.0f, FVector(0.0, 0.0, 300.0)));
+
 	return Mappings;
 }

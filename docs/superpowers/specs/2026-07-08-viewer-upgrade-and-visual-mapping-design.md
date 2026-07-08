@@ -296,7 +296,7 @@ TSet<FString> LastEntityKeySet;  // 用于检测实体列表是否变化
 TSharedRef<ITableRow> HandleGenerateEntityListRow(
     TSharedPtr<FEntityListItemData> Item,
     const TSharedRef<STableViewBase>& OwnerTable);
-void HandleEntityListClicked(TSharedPtr<FEntityListItemData> Item);
+void HandleEntityListSelectionChanged(TSharedPtr<FEntityListItemData> SelectedItem, ESelectInfo::Type SelectInfo);
 void RefreshEntityListItems();
 ```
 
@@ -308,7 +308,7 @@ void RefreshEntityListItems();
 EntityListViewWidget = SNew(SListView<TSharedPtr<FEntityListItemData>>)
     .ListItemsSource(&EntityListItems)
     .OnGenerateRow(this, &ACesiumDISDemoManager::HandleGenerateEntityListRow)
-    .OnMouseButtonDoubleClick(this, &ACesiumDISDemoManager::HandleEntityListClicked)
+    .OnSelectionChanged(this, &ACesiumDISDemoManager::HandleEntityListSelectionChanged)
     .SelectionMode(ESelectionMode::Single)
     .IsEnabled(true);
 ```
@@ -454,12 +454,18 @@ void ACesiumDISDemoManager::Tick(float DeltaTime)
 
 ### 4.6 点击处理
 
-```cpp
-void ACesiumDISDemoManager::HandleEntityListClicked(TSharedPtr<FEntityListItemData> Item)
-{
-    if (!Item.IsValid()) return;
+使用 `OnSelectionChanged` 回调实现单击选中（SListView 的 Single 选择模式在单击时即触发选择变化）：
 
-    SelectedEntityID = Item->EntityID;
+```cpp
+void ACesiumDISDemoManager::HandleEntityListSelectionChanged(
+    TSharedPtr<FEntityListItemData> SelectedItem,
+    ESelectInfo::Type SelectInfo)
+{
+    if (!SelectedItem.IsValid()) return;
+    // 忽略程序化选择变化（避免递归）
+    if (SelectInfo == ESelectInfo::Direct) return;
+
+    SelectedEntityID = SelectedItem->EntityID;
     bHasSelectedEntity = true;
     ShowSelectedEntityPanel();  // 确保左侧面板可见
 }
@@ -550,15 +556,46 @@ FReply ACesiumDISDemoManager::HandleDeselectEntityClicked()
 ```cpp
 void ACesiumDISDemoManager::ShowSelectedEntityPanel()
 {
-    if (!SelectedEntityPanelWidget.IsValid() && GetWorld())
+    if (SelectedEntityPanelWidget.IsValid() || !GetWorld()) return;
+
+    // 创建与当前 CreateEntitiesPanel 中相同的 SelectedEntityPanelWidget
+    SelectedEntityPanelWidget = SNew(SOverlay)
+        + SOverlay::Slot()
+        .HAlign(HAlign_Left)
+        .VAlign(VAlign_Bottom)
+        .Padding(18.0f)
+        [
+            SNew(SBox)
+            .WidthOverride(560.0f)
+            [
+                SNew(SCesiumDISInputBlocker)
+                .BackgroundColor(FLinearColor(0.025f, 0.027f, 0.024f, 1.0f))
+                .Padding(12.0f)
+                [
+                    SNew(SVerticalBox)
+                    + SVerticalBox::Slot().AutoHeight().Padding(0.0f, 0.0f, 0.0f, 8.0f)
+                    [
+                        SNew(STextBlock)
+                        .Text(FText::FromString(TEXT("选中单位详情")))
+                        .ColorAndOpacity(FSlateColor(FLinearColor(0.84f, 0.88f, 0.82f, 1.0f)))
+                        .Font(FCoreStyle::GetDefaultFontStyle("Bold", 15))
+                    ]
+                    + SVerticalBox::Slot().AutoHeight()
+                    [
+                        SNew(STextBlock)
+                        .Text_UObject(this, &ACesiumDISDemoManager::MakeSelectedEntityPanelText)
+                        .ColorAndOpacity(FSlateColor(FLinearColor(0.73f, 0.78f, 0.69f, 1.0f)))
+                        .Font(FCoreStyle::GetDefaultFontStyle("Mono", 12))
+                    ]
+                ]
+            ]
+        ];
+
+    if (UGameViewportClient* VC = GetWorld()->GetGameViewport())
     {
-        // 重建 SelectedEntityPanelWidget（与当前 CreateEntitiesPanel 中的逻辑相同）
-        // ...（代码同当前 CreateEntitiesPanel 中 SelectedEntityPanelWidget 的创建）
-        if (UGameViewportClient* VC = GetWorld()->GetGameViewport())
-        {
-            VC->AddViewportWidgetContent(SelectedEntityPanelWidget.ToSharedRef(), 90);
-        }
+        VC->AddViewportWidgetContent(SelectedEntityPanelWidget.ToSharedRef(), 90);
     }
+    EnableUiInputMode();
 }
 
 void ACesiumDISDemoManager::HideSelectedEntityPanel()
@@ -635,15 +672,13 @@ void ACesiumDISDemoManager::BeginPlay()
 }
 ```
 
-需要在 `BeginPlay` 末尾添加此代码（在 `BindKeyboardShortcuts()` 之后），确保 Pawn 已生成。
-
-可能需要延迟一帧执行（如果 BeginPlay 时 Pawn 尚未生成），可通过 `Tick` 中一次性检查实现：
+由于 `BeginPlay()` 时 Pawn 可能尚未生成，采用 `Tick` 中一次性检查的方式实现：
 
 ```cpp
 // 在 .h 中新增
 bool bPawnCollisionDisabled = false;
 
-// 在 Tick 中
+// 在 Tick 中（RemoveStaleEntities 之后）
 if (!bPawnCollisionDisabled)
 {
     if (APlayerController* PC = GetWorld() ? GetWorld()->GetFirstPlayerController() : nullptr)
@@ -653,12 +688,15 @@ if (!bPawnCollisionDisabled)
             if (UPrimitiveComponent* Comp = Pawn->FindComponentByClass<UCapsuleComponent>())
             {
                 Comp->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+                Comp->SetCollisionProfileName(TEXT("NoCollision"));
             }
             bPawnCollisionDisabled = true;
         }
     }
 }
 ```
+
+此代码在每帧 Tick 中检查，直到 Pawn 生成并设置碰撞后停止。一旦 `bPawnCollisionDisabled = true`，后续 Tick 不再执行此逻辑。
 
 ---
 

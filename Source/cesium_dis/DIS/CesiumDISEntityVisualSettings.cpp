@@ -23,6 +23,7 @@ bool UCesiumDISEntityVisualSettings::ResolveFromMappings(const TArray<FCesiumDIS
 			OutProfile.SkeletalMesh = Mapping.SkeletalMesh.LoadSynchronous();
 			OutProfile.Scale = Mapping.Scale;
 			OutProfile.LabelOffset = Mapping.LabelOffset;
+			OutProfile.MeshYawOffsetDegrees = Mapping.MeshYawOffsetDegrees;
 			return true;
 		}
 	}

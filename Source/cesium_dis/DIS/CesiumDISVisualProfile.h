@@ -37,6 +37,9 @@ struct FCesiumDISVisualProfile
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Cesium DIS|Visual")
 	FVector LabelOffset = FVector(0.0, 0.0, 220.0);
 
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Cesium DIS|Visual", meta = (ToolTip = "Yaw offset in degrees to compensate for model forward axis"))
+	float MeshYawOffsetDegrees = 0.0f;
+
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Cesium DIS|Visual")
 	bool bOverrideForceColor = false;
 

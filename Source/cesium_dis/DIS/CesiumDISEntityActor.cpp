@@ -229,11 +229,13 @@ void ACesiumDISEntityActor::ApplyVisualProfile()
 	if (Mesh)
 	{
 		Mesh->SetRelativeScale3D(FVector(VisualProfile.Scale));
+		Mesh->SetRelativeRotation(FRotator(0.0f, VisualProfile.MeshYawOffsetDegrees, 0.0f));
 	}
 
 	if (SkeletalMesh)
 	{
 		SkeletalMesh->SetRelativeScale3D(FVector(VisualProfile.Scale));
+		SkeletalMesh->SetRelativeRotation(FRotator(0.0f, VisualProfile.MeshYawOffsetDegrees, 0.0f));
 	}
 
 	if (Label)

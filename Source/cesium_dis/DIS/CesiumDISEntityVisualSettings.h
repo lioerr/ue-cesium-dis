@@ -25,6 +25,9 @@ struct FCesiumDISEntityTypeVisualMapping
 
 	UPROPERTY(EditAnywhere, Config, BlueprintReadWrite, Category = "Cesium DIS|Visual")
 	FVector LabelOffset = FVector(0.0, 0.0, 220.0);
+
+	UPROPERTY(EditAnywhere, Config, BlueprintReadWrite, Category = "Cesium DIS|Visual", meta = (ToolTip = "Yaw offset in degrees to compensate for model forward axis. 0=+X forward, 90=+Y forward, 180=-X forward, -90=-Y forward"))
+	float MeshYawOffsetDegrees = 0.0f;
 };
 
 UCLASS(Config = Game, DefaultConfig, BlueprintType, meta = (DisplayName = "Cesium DIS Entity Visuals"))

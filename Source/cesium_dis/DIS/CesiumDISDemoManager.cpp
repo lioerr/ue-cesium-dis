@@ -1112,7 +1112,7 @@ FText ACesiumDISDemoManager::MakeSelectedEntityPanelText() const
 
 	const FCesiumDISEntityHudData Data = GetSelectedEntityHudData();
 	return FText::FromString(FString::Printf(
-		TEXT("单位: %s\n相机: %s\n映射资源: %s\nDIS 实体 ID: %s\n阵营 Force ID: %s\n实体类型: %s\n速度: %.1f m/s\n航向/俯仰/横滚: %.1f / %.1f / %.1f deg\n速度向量 XYZ: %.1f / %.1f / %.1f m/s\nECEF 坐标: %s\n最后 PDU: %.2fs 前"),
+		TEXT("单位: %s\n相机: %s\n映射资源: %s\nDIS 实体 ID: %s\n阵营 Force ID: %s\n实体类型: %s\n速度: %.1f m/s\n航向/俯仰/横滚: %.1f / %.1f / %.1f deg\n经纬高: %s\nECEF: %s\n最后 PDU: %.2fs 前"),
 		*Data.Marking,
 		CameraRig ? *CesiumDISEntityViewModeToText(CameraRig->GetViewMode()) : TEXT("自由视角"),
 		*Data.MappedClassName,
@@ -1123,9 +1123,7 @@ FText ACesiumDISDemoManager::MakeSelectedEntityPanelText() const
 		Data.HeadingDegrees,
 		Data.PitchDegrees,
 		Data.RollDegrees,
-		Data.Velocity.X,
-		Data.Velocity.Y,
-		Data.Velocity.Z,
+		*Data.LlaSummaryText,
 		*Data.EcefSummaryText,
 		Data.SecondsSinceUpdate));
 }

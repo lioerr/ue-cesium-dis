@@ -15,6 +15,7 @@ struct FCesiumDISEntityHudData
 	FString MappedClassName;
 	FString MovementModeText;
 	FString EcefSummaryText;
+	FString LlaSummaryText;
 	FVector EcefLocation = FVector::ZeroVector;
 	FVector Velocity = FVector::ZeroVector;
 	float SpeedMetersPerSecond = 0.0f;
@@ -34,6 +35,7 @@ struct FCesiumDISEntityHudData
 		Data.MovementModeText = MovementModeToChineseText(InMovementMode);
 		Data.EcefLocation = Pdu.EcefLocation;
 		Data.EcefSummaryText = FCesiumDISGeoUtils::FormatEcefSummary(Pdu.EcefLocation);
+		Data.LlaSummaryText = FCesiumDISGeoUtils::FormatLlaSummary(Pdu.EcefLocation);
 		Data.Velocity = Pdu.EntityLinearVelocity;
 		Data.SpeedMetersPerSecond = static_cast<float>(Pdu.EntityLinearVelocity.Length());
 		Data.HeadingDegrees = FMath::RadiansToDegrees(Pdu.EntityOrientation.Yaw);

@@ -196,9 +196,14 @@ void ACesiumDISEntityActor::ApplyCameraViewMode(ECesiumDISEntityViewMode ViewMod
 	switch (ViewMode)
 	{
 	case ECesiumDISEntityViewMode::Focus:
-		// Use relative rotation so the camera follows the entity's rotation
-		CameraBoom->SetRelativeRotation(FRotator(CameraOrbitPitchDegrees, CameraOrbitYawDegrees, 0.0f));
-		break;
+	// Use world rotation: follow entity heading/pitch but not roll.
+	// (UpdateFollowCameraTransform will keep this updated every frame.)
+	{
+		const FRotator ActorRot = GetActorRotation();
+		const FRotator NoRollBase(ActorRot.Pitch, ActorRot.Yaw, 0.0f);
+		CameraBoom->SetWorldRotation(NoRollBase + FRotator(CameraOrbitPitchDegrees, CameraOrbitYawDegrees, 0.0f));
+	}
+	break;
 	case ECesiumDISEntityViewMode::FreeFlying:
 		break;
 	}
@@ -249,8 +254,19 @@ void ACesiumDISEntityActor::UpdateFollowCameraTransform(float DeltaTime)
 
 	CameraBoom->TargetArmLength = CameraOrbitDistance;
 
-	// Focus: relative rotation (follows entity rotation)
-	CameraBoom->SetRelativeRotation(FRotator(CameraOrbitPitchDegrees, CameraOrbitYawDegrees, 0.0f));
+	if (CurrentCameraViewMode == ECesiumDISEntityViewMode::Focus)
+	{
+		// Use world rotation: follow entity heading and pitch, but NOT roll.
+		// This prevents the camera from tilting when the entity banks/rolls.
+		const FRotator ActorRot = GetActorRotation();
+		const FRotator NoRollBase(ActorRot.Pitch, ActorRot.Yaw, 0.0f);
+		const FRotator OrbitOffset(CameraOrbitPitchDegrees, CameraOrbitYawDegrees, 0.0f);
+		CameraBoom->SetWorldRotation(NoRollBase + OrbitOffset);
+	}
+	else
+	{
+		CameraBoom->SetRelativeRotation(FRotator(CameraOrbitPitchDegrees, CameraOrbitYawDegrees, 0.0f));
+	}
 }
 
 void ACesiumDISEntityActor::ApplyVisualProfile()

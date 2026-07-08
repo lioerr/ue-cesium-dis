@@ -144,6 +144,10 @@ private:
 	TSharedPtr<SEditableTextBox> UDPPortTextBox;
 	TSharedPtr<SEditableTextBox> ExerciseIDTextBox;
 	TSharedPtr<SEditableTextBox> EntityTimeoutTextBox;
+	TSharedPtr<SEditableTextBox> OrbitSensitivityTextBox;
+	TSharedPtr<SEditableTextBox> ZoomSensitivityTextBox;
+	float CurrentOrbitSensitivity = 1.0f;
+	float CurrentZoomSensitivity = 500.0f;
 	float LastPduWorldTime = -1.0f;
 	FString LastWarning;
 	FEntityID SelectedEntityID;

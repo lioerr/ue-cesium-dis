@@ -88,6 +88,8 @@ void ACesiumDISDemoManager::BeginPlay()
 		EntityTimeoutSeconds = Settings->EntityTimeoutSeconds;
 		MovementMode = Settings->MovementMode;
 		bStartListeningOnBeginPlay = Settings->Receive.bAutoConnectReceive;
+		CurrentOrbitSensitivity = Settings->Camera.OrbitRotationSensitivity;
+		CurrentZoomSensitivity = Settings->Camera.ZoomSensitivity;
 	}
 
 	PduRouter = NewObject<UCesiumDISPduRouter>(this);
@@ -224,13 +226,13 @@ void ACesiumDISDemoManager::Tick(float DeltaTime)
 			PlayerController->GetInputMouseDelta(MouseX, MouseY);
 			if (PlayerController->IsInputKeyDown(EKeys::LeftMouseButton))
 			{
-				EntityActor->AddCameraOrbitInput(MouseX * 0.18f, MouseY * 0.18f);
+				EntityActor->AddCameraOrbitInput(MouseX, MouseY);
 			}
 
 				const float WheelDelta = PlayerController->GetInputAnalogKeyState(EKeys::MouseWheelAxis);
 				if (!FMath::IsNearlyZero(WheelDelta))
 				{
-					EntityActor->AddCameraZoomInput(-WheelDelta * 160.0f);
+					EntityActor->AddCameraZoomInput(-WheelDelta);
 				}
 			}
 		}
@@ -386,6 +388,8 @@ ACesiumDISEntityActor* ACesiumDISDemoManager::FindOrSpawnEntity(const FEntitySta
 			Settings->Visualization.bShowTrails,
 			Settings->Visualization.MaxTrailPointsPerEntity);
 	}
+	NewActor->OrbitRotationSensitivity = CurrentOrbitSensitivity;
+	NewActor->ZoomSensitivity = CurrentZoomSensitivity;
 	EntityActors.Add(Pdu.EntityID, NewActor);
 	if (!bHasSelectedEntity)
 	{
@@ -498,6 +502,9 @@ void ACesiumDISDemoManager::CreateOptionsPanel()
 	ExerciseIDTextBox = SNew(SEditableTextBox).Text(FText::FromString(FString::FromInt(ExerciseID)));
 	EntityTimeoutTextBox = SNew(SEditableTextBox).Text(FText::FromString(FString::SanitizeFloat(EntityTimeoutSeconds, 0)));
 
+	OrbitSensitivityTextBox = SNew(SEditableTextBox).Text(FText::FromString(FString::SanitizeFloat(CurrentOrbitSensitivity, 2)));
+	ZoomSensitivityTextBox = SNew(SEditableTextBox).Text(FText::FromString(FString::SanitizeFloat(CurrentZoomSensitivity, 2)));
+
 	OptionsPanelWidget = SNew(SOverlay)
 		+ SOverlay::Slot()
 		.HAlign(HAlign_Fill)
@@ -573,6 +580,22 @@ void ACesiumDISDemoManager::CreateOptionsPanel()
 					+ SVerticalBox::Slot().AutoHeight().Padding(0.0f, 0.0f, 0.0f, 12.0f)
 					[
 						EntityTimeoutTextBox.ToSharedRef()
+					]
+					+ SVerticalBox::Slot().AutoHeight().Padding(0.0f, 4.0f)
+					[
+						SNew(STextBlock).Text(FText::FromString(TEXT("环绕旋转灵敏度")))
+					]
+					+ SVerticalBox::Slot().AutoHeight().Padding(0.0f, 0.0f, 0.0f, 8.0f)
+					[
+						OrbitSensitivityTextBox.ToSharedRef()
+					]
+					+ SVerticalBox::Slot().AutoHeight().Padding(0.0f, 4.0f)
+					[
+						SNew(STextBlock).Text(FText::FromString(TEXT("缩放灵敏度")))
+					]
+					+ SVerticalBox::Slot().AutoHeight().Padding(0.0f, 0.0f, 0.0f, 12.0f)
+					[
+						ZoomSensitivityTextBox.ToSharedRef()
 					]
 					+ SVerticalBox::Slot().AutoHeight().Padding(0.0f, 0.0f, 0.0f, 12.0f)
 					[
@@ -796,6 +819,27 @@ void ACesiumDISDemoManager::ApplyOptionsPanelValues()
 	{
 		EntityTimeoutSeconds = FMath::Max(FCString::Atof(*EntityTimeoutTextBox->GetText().ToString()), 1.0f);
 		EntityTimeoutTextBox->SetText(FText::FromString(FString::SanitizeFloat(EntityTimeoutSeconds, 0)));
+	}
+
+	if (OrbitSensitivityTextBox.IsValid())
+	{
+		CurrentOrbitSensitivity = FMath::Clamp(FCString::Atof(*OrbitSensitivityTextBox->GetText().ToString()), 0.01f, 10.0f);
+		OrbitSensitivityTextBox->SetText(FText::FromString(FString::SanitizeFloat(CurrentOrbitSensitivity, 2)));
+	}
+
+	if (ZoomSensitivityTextBox.IsValid())
+	{
+		CurrentZoomSensitivity = FMath::Clamp(FCString::Atof(*ZoomSensitivityTextBox->GetText().ToString()), 1.0f, 10000.0f);
+		ZoomSensitivityTextBox->SetText(FText::FromString(FString::SanitizeFloat(CurrentZoomSensitivity, 2)));
+	}
+
+	for (const TPair<FEntityID, TObjectPtr<ACesiumDISEntityActor>>& Pair : EntityActors)
+	{
+		if (Pair.Value)
+		{
+			Pair.Value->OrbitRotationSensitivity = CurrentOrbitSensitivity;
+			Pair.Value->ZoomSensitivity = CurrentZoomSensitivity;
+		}
 	}
 
 	if (PduRouter)

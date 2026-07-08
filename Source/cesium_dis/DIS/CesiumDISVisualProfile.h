@@ -2,6 +2,7 @@
 
 #include "CoreMinimal.h"
 #include "Engine/StaticMesh.h"
+#include "Engine/SkeletalMesh.h"
 #include "PDUMasterInclude.h"
 #include "CesiumDISVisualProfile.generated.h"
 
@@ -28,7 +29,7 @@ struct FCesiumDISVisualProfile
 	TObjectPtr<UStaticMesh> StaticMesh = nullptr;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Cesium DIS|Visual")
-	FString RuntimeGlbPath;
+	TObjectPtr<USkeletalMesh> SkeletalMesh = nullptr;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Cesium DIS|Visual", meta = (ClampMin = "0.001"))
 	float Scale = 1.0f;

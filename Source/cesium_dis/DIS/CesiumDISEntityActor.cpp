@@ -75,7 +75,7 @@ void ACesiumDISEntityActor::Tick(float DeltaTime)
 {
 	Super::Tick(DeltaTime);
 
-	// Smooth camera orbit in LocalOrbit mode
+	// Smooth camera orbit in Focus mode
 	UpdateFollowCameraTransform(DeltaTime);
 
 	// Billboard: update label orientation every frame to face camera
@@ -89,7 +89,32 @@ void ACesiumDISEntityActor::Tick(float DeltaTime)
 	FEntityStatePDU DeadReckonedPdu;
 	if (ReceiveComponent->ComputeStateForTick(DeltaTime, DeadReckonedPdu))
 	{
-		ApplyStateToCesium(DeadReckonedPdu, false);
+		if (MovementMode == ECesiumDISMovementMode::DeadReckoningSmoothed)
+		{
+			// Smoothly interpolate the visual ECEF position towards the dead-reckoned
+			// position to eliminate stuttering when new PDUs arrive.
+			if (!bHasSmoothedLocation)
+			{
+				SmoothedEcefLocation = DeadReckonedPdu.EcefLocation;
+				bHasSmoothedLocation = true;
+			}
+			else
+			{
+				SmoothedEcefLocation = FMath::VInterpTo(
+					SmoothedEcefLocation,
+					DeadReckonedPdu.EcefLocation,
+					DeltaTime,
+					10.0f);
+			}
+
+			FEntityStatePDU SmoothedPdu = DeadReckonedPdu;
+			SmoothedPdu.EcefLocation = SmoothedEcefLocation;
+			ApplyStateToCesium(SmoothedPdu, false);
+		}
+		else
+		{
+			ApplyStateToCesium(DeadReckonedPdu, false);
+		}
 	}
 }
 
@@ -124,7 +149,14 @@ void ACesiumDISEntityActor::HandleEntityStatePDU(const FEntityStatePDU& Pdu)
 		return;
 	}
 
-	ApplyStateToCesium(Pdu, true);
+	// For DeadReckoning / DeadReckoningSmoothed: update state but let Tick handle
+	// the visual position to avoid stuttering on PDU arrival.
+	// Reset the smoothed position so the next tick picks up the new state cleanly.
+	if (MovementMode == ECesiumDISMovementMode::DeadReckoning)
+	{
+		ApplyStateToCesium(Pdu, true);
+	}
+	// DeadReckoningSmoothed: do NOT apply immediately; Tick will interpolate.
 }
 
 void ACesiumDISEntityActor::HandleEntityStateUpdatePDU(const FEntityStateUpdatePDU& Pdu)
@@ -149,6 +181,13 @@ void ACesiumDISEntityActor::ApplyCameraViewMode(ECesiumDISEntityViewMode ViewMod
 {
 	CurrentCameraViewMode = ViewMode;
 
+	// In Focus mode, hide the focused entity's label
+	if (Label)
+	{
+		const bool bShouldShow = bShowLabels && ViewMode != ECesiumDISEntityViewMode::Focus;
+		Label->SetVisibility(bShouldShow);
+	}
+
 	if (!CameraBoom)
 	{
 		return;
@@ -156,12 +195,8 @@ void ACesiumDISEntityActor::ApplyCameraViewMode(ECesiumDISEntityViewMode ViewMod
 
 	switch (ViewMode)
 	{
-	case ECesiumDISEntityViewMode::DirectView:
-		CameraBoom->TargetArmLength = 850.0f;
-		CameraBoom->SetRelativeRotation(FRotator(-8.0f, 0.0f, 0.0f));
-		break;
-	case ECesiumDISEntityViewMode::LocalOrbit:
-		// Use relative rotation so the camera follows the entity's rotation.
+	case ECesiumDISEntityViewMode::Focus:
+		// Use relative rotation so the camera follows the entity's rotation
 		CameraBoom->SetRelativeRotation(FRotator(CameraOrbitPitchDegrees, CameraOrbitYawDegrees, 0.0f));
 		break;
 	case ECesiumDISEntityViewMode::FreeFlying:
@@ -172,9 +207,11 @@ void ACesiumDISEntityActor::ApplyCameraViewMode(ECesiumDISEntityViewMode ViewMod
 void ACesiumDISEntityActor::SetVisualizationOptions(bool bInShowLabels, bool bInShowIcons, bool bInShowTrails, int32 MaxTrailPoints)
 {
 	bShowTrails = bInShowTrails;
+	bShowLabels = bInShowLabels;
 	if (Label)
 	{
-		Label->SetVisibility(bInShowLabels);
+		const bool bShouldShow = bShowLabels && CurrentCameraViewMode != ECesiumDISEntityViewMode::Focus;
+		Label->SetVisibility(bShouldShow);
 	}
 
 	if (TrailComponent)
@@ -212,7 +249,7 @@ void ACesiumDISEntityActor::UpdateFollowCameraTransform(float DeltaTime)
 
 	CameraBoom->TargetArmLength = CameraOrbitDistance;
 
-	// LocalOrbit: relative rotation (follows entity rotation)
+	// Focus: relative rotation (follows entity rotation)
 	CameraBoom->SetRelativeRotation(FRotator(CameraOrbitPitchDegrees, CameraOrbitYawDegrees, 0.0f));
 }
 
@@ -291,17 +328,30 @@ void ACesiumDISEntityActor::UpdateLabel()
 		return;
 	}
 
-	// Billboard: rotate label to always face the camera
+	// Billboard: rotate label to always face the camera + constant screen size
 	if (APlayerController* PC = GetWorld() ? GetWorld()->GetFirstPlayerController() : nullptr)
 	{
 		if (APlayerCameraManager* CameraManager = PC ? PC->PlayerCameraManager : nullptr)
 		{
 			const FVector CameraLocation = CameraManager->GetCameraLocation();
+			const FVector LabelWorldLocation = Label->GetComponentLocation();
+
+			// Constant screen size: scale world size proportionally to camera distance
+			const float Distance = FMath::Max(FVector::Distance(CameraLocation, LabelWorldLocation), 1.0f);
+			constexpr float ReferenceSize = 90.0f;
+			constexpr float ReferenceDistance = 5000.0f;
+			const float TargetWorldSize = ReferenceSize * (Distance / ReferenceDistance);
+			Label->SetWorldSize(TargetWorldSize);
+
+			// Billboard rotation: match camera rotation in actor-local space
 			const FRotator CameraRotation = CameraManager->GetCameraRotation();
-			// Convert FRotator to FQuat for multiplication
 			const FQuat CameraQuaternion = CameraRotation.Quaternion();
 			const FQuat InverseActorQuat = GetActorTransform().Inverse().GetRotation();
-			const FQuat ResultQuat = InverseActorQuat * CameraQuaternion;
+			// Add 180-degree yaw so the text face points toward the camera
+			// (TextRenderComponent renders text facing +X; camera looks along its forward,
+			//  so without the flip the text would face away from the camera and appear mirrored)
+			const FQuat FlipQuat(FRotator(0.0f, 180.0f, 0.0f));
+			const FQuat ResultQuat = InverseActorQuat * CameraQuaternion * FlipQuat;
 			Label->SetRelativeRotation(ResultQuat.Rotator());
 		}
 	}

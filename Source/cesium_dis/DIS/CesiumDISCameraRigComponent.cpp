@@ -30,6 +30,12 @@ void UCesiumDISCameraRigComponent::RestoreFreeView(APlayerController* PlayerCont
 		return;
 	}
 
+	// Restore label visibility on the previously tracked entity
+	if (TrackedEntity.IsValid())
+	{
+		TrackedEntity->ApplyCameraViewMode(ECesiumDISEntityViewMode::FreeFlying);
+	}
+
 	ViewMode = ECesiumDISEntityViewMode::FreeFlying;
 	TrackedEntity.Reset();
 
@@ -47,4 +53,3 @@ void UCesiumDISCameraRigComponent::RestoreFreeView(APlayerController* PlayerCont
 		PlayerController->SetViewTargetWithBlend(PlayerController->GetPawn(), 0.35f);
 	}
 }
-

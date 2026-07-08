@@ -9,8 +9,7 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCesiumDISCameraModeTextTest, "cesium_dis.DIS.C
 bool FCesiumDISCameraModeTextTest::RunTest(const FString& Parameters)
 {
 	TestEqual(TEXT("Free flying text"), CesiumDISEntityViewModeToText(ECesiumDISEntityViewMode::FreeFlying), FString(TEXT("自由飞行")));
-	TestEqual(TEXT("Direct view text"), CesiumDISEntityViewModeToText(ECesiumDISEntityViewMode::DirectView), FString(TEXT("直接视角")));
-	TestEqual(TEXT("Local orbit text"), CesiumDISEntityViewModeToText(ECesiumDISEntityViewMode::LocalOrbit), FString(TEXT("本地环绕")));
+	TestEqual(TEXT("Focus text"), CesiumDISEntityViewModeToText(ECesiumDISEntityViewMode::Focus), FString(TEXT("聚焦")));
 	return true;
 }
 
@@ -21,11 +20,8 @@ bool FCesiumDISCameraModeStateTest::RunTest(const FString& Parameters)
 	UCesiumDISCameraRigComponent* Rig = NewObject<UCesiumDISCameraRigComponent>();
 	TestEqual(TEXT("Default mode is FreeFlying"), Rig->GetViewMode(), ECesiumDISEntityViewMode::FreeFlying);
 
-	Rig->SetViewModeForTest(ECesiumDISEntityViewMode::DirectView);
-	TestEqual(TEXT("DirectView can be selected"), Rig->GetViewMode(), ECesiumDISEntityViewMode::DirectView);
-
-	Rig->SetViewModeForTest(ECesiumDISEntityViewMode::LocalOrbit);
-	TestEqual(TEXT("LocalOrbit can be selected"), Rig->GetViewMode(), ECesiumDISEntityViewMode::LocalOrbit);
+	Rig->SetViewModeForTest(ECesiumDISEntityViewMode::Focus);
+	TestEqual(TEXT("Focus can be selected"), Rig->GetViewMode(), ECesiumDISEntityViewMode::Focus);
 
 	Rig->ClearTrackedEntityForTest();
 	TestEqual(TEXT("Missing tracked entity restores FreeFlying"), Rig->GetViewMode(), ECesiumDISEntityViewMode::FreeFlying);

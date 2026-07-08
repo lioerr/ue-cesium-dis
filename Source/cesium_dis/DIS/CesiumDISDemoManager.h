@@ -6,6 +6,7 @@
 #include "CesiumDISStatusTypes.h"
 #include "CesiumDISVisualProfile.h"
 #include "PDUMasterInclude.h"
+#include "Widgets/Views/STableViewBase.h"
 #include "CesiumDISDemoManager.generated.h"
 
 class ACesiumDISEntityActor;
@@ -16,6 +17,22 @@ class UDISClassEnumMappings;
 class UPDUProcessor;
 class SEditableTextBox;
 class SWidget;
+class ITableRow;
+class STableViewBase;
+
+template <typename ItemType> class SListView;
+
+struct FEntityListItemData
+{
+	FEntityID EntityID;
+	FString Marking;
+	FString DisIdText;
+	float SpeedMps = 0.0f;
+	FString MovementModeText;
+	float SecondsSinceUpdate = 0.0f;
+	FString MappedClassName;
+	bool bIsSelected = false;
+};
 
 UCLASS(BlueprintType)
 class CESIUM_DIS_API ACesiumDISDemoManager : public AActor
@@ -99,25 +116,25 @@ private:
 	void HandleFreeViewShortcut();
 	void HandleNextDirectViewShortcut();
 	void HandleToggleOptionsShortcut();
-	void HandleLocalOrbitShortcut();
+	void HandleFocusShortcut();
 	void AutoRestoreFreeViewIfNeeded(const FEntityID& RemovedEntityID);
 	TArray<FCesiumDISEntityHudData> GetEntityHudData() const;
 	FCesiumDISEntityHudData GetSelectedEntityHudData() const;
 	FString ResolveMappedClassName(const FEntityType& EntityType) const;
-	FText MakeEntitiesPanelText() const;
 	FText MakeSelectedEntityPanelText() const;
 	FReply HandleStartCaptureClicked();
 	FReply HandleStopCaptureClicked();
 	FReply HandleRestartCaptureClicked();
 	FReply HandleClearEntitiesClicked();
 	FReply HandleSelectNextEntityClicked();
-	FReply HandleLockSelectedEntityClicked();
 	FReply HandleFreeViewClicked();
 	FReply HandleFocusSelectedEntityClicked();
+	FReply HandleDeselectEntityClicked();
 	FReply HandleCycleMovementModeClicked();
 	FReply HandleOpenOptionsClicked();
 	FReply HandleHideOptionsClicked();
 	void ApplyOptionsPanelValues();
+	void ApplySensitivityValues();
 
 	UPROPERTY(Transient)
 	TObjectPtr<UPDUProcessor> PduProcessor = nullptr;
@@ -146,6 +163,25 @@ private:
 	TSharedPtr<SEditableTextBox> EntityTimeoutTextBox;
 	TSharedPtr<SEditableTextBox> OrbitSensitivityTextBox;
 	TSharedPtr<SEditableTextBox> ZoomSensitivityTextBox;
+
+	// === 可点击实体列表 ===
+	TArray<TSharedPtr<FEntityListItemData>> EntityListItems;
+	TSharedPtr<SListView<TSharedPtr<FEntityListItemData>>> EntityListViewWidget;
+	TSet<FString> LastEntityKeySet;
+
+	TSharedRef<ITableRow> HandleGenerateEntityListRow(
+		TSharedPtr<FEntityListItemData> Item,
+		const TSharedRef<STableViewBase>& OwnerTable);
+	void HandleEntityListSelectionChanged(TSharedPtr<FEntityListItemData> NewSelection, ESelectInfo::Type SelectInfo);
+	void RefreshEntityListItems();
+
+	// === 选中面板动态可见性 ===
+	void ShowSelectedEntityPanel();
+	void HideSelectedEntityPanel();
+
+	// === 自由视角高度修复 ===
+	bool bPawnCollisionAdjusted = false;
+
 	float CurrentOrbitSensitivity = 1.0f;
 	float CurrentZoomSensitivity = 500.0f;
 	float LastPduWorldTime = -1.0f;

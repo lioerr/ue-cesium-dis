@@ -71,6 +71,18 @@ struct FCesiumDISVisualizationSettings
 	int32 MaxTrailPointsPerEntity = 120;
 };
 
+USTRUCT(BlueprintType)
+struct FCesiumDISCameraSettings
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditAnywhere, Config, BlueprintReadWrite, Category = "Cesium DIS|Camera", meta = (ClampMin = "0.01", ClampMax = "10.0"))
+	float OrbitRotationSensitivity = 1.0f;
+
+	UPROPERTY(EditAnywhere, Config, BlueprintReadWrite, Category = "Cesium DIS|Camera", meta = (ClampMin = "1.0", ClampMax = "10000.0"))
+	float ZoomSensitivity = 500.0f;
+};
+
 UCLASS(Config = Game, DefaultConfig, BlueprintType, meta = (DisplayName = "Cesium DIS"))
 class CESIUM_DIS_API UCesiumDISSettings : public UDeveloperSettings
 {
@@ -91,4 +103,7 @@ public:
 
 	UPROPERTY(EditAnywhere, Config, BlueprintReadOnly, Category = "Cesium DIS|Visualization")
 	FCesiumDISVisualizationSettings Visualization;
+
+	UPROPERTY(EditAnywhere, Config, BlueprintReadOnly, Category = "Cesium DIS|Camera")
+	FCesiumDISCameraSettings Camera;
 };

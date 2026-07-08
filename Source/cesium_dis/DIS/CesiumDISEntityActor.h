@@ -61,10 +61,10 @@ public:
 	float CameraOrbitDistance = 1600.0f;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Cesium DIS|Camera", meta = (ClampMin = "0.1"))
-	float OrbitRotationSensitivity = 0.18f;
+	float OrbitRotationSensitivity = 1.0f;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Cesium DIS|Camera", meta = (ClampMin = "0.1"))
-	float ZoomSensitivity = 160.0f;
+	float ZoomSensitivity = 500.0f;
 
 	float TargetOrbitYawDegrees = 0.0f;
 	float TargetOrbitPitchDegrees = -18.0f;

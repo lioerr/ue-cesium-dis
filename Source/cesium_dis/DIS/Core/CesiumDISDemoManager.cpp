@@ -3,8 +3,10 @@
 #include "CesiumDISCameraRigComponent.h"
 #include "CesiumDISCameraTypes.h"
 #include "CesiumDISNetworkSubsystem.h"
-#include "CesiumDISPduRouter.h"
 #include "CesiumDISSettings.h"
+#include "DISGameManager.h"
+#include "GeoReferencingSystem.h"
+#include "Kismet/GameplayStatics.h"
 #include "CesiumDISEntityVisualSettings.h"
 #include "CesiumDISEntityActor.h"
 #include "CesiumDISAirEntity.h"
@@ -157,6 +159,20 @@ ACesiumDISDemoManager::ACesiumDISDemoManager()
 	CameraRig = CreateDefaultSubobject<UCesiumDISCameraRigComponent>(TEXT("CesiumDISCameraRig"));
 }
 
+ACesiumDISDemoManager* ACesiumDISDemoManager::Get(UObject* WorldContextObject)
+{
+	if (UWorld* World = GEngine->GetWorldFromContextObject(WorldContextObject, EGetWorldErrorMode::LogAndReturnNull))
+	{
+		TArray<AActor*> Actors;
+		UGameplayStatics::GetAllActorsOfClass(World, ACesiumDISDemoManager::StaticClass(), Actors);
+		if (Actors.Num() == 1)
+		{
+			return Cast<ACesiumDISDemoManager>(Actors[0]);
+		}
+	}
+	return nullptr;
+}
+
 void ACesiumDISDemoManager::BeginPlay()
 {
 	Super::BeginPlay();
@@ -180,15 +196,49 @@ void ACesiumDISDemoManager::BeginPlay()
 		CurrentZoomSensitivity = Settings->Camera.ZoomSensitivity;
 	}
 
-	PduRouter = NewObject<UCesiumDISPduRouter>(this);
-	if (PduRouter)
+	// Spawn AGeoReferencingSystem if none exists in the level.
+	// GRILL's ADISGameManager::BeginPlay and UDISReceiveComponent::BeginPlay both
+	// call AGeoReferencingSystem::GetGeoReferencingSystem() to find this actor.
+	if (!AGeoReferencingSystem::GetGeoReferencingSystem(GetWorld()))
 	{
-		FCesiumDISPduFilter Filter;
-		Filter.ExerciseID = static_cast<uint8>(FMath::Clamp(ExerciseID, 0, 255));
-		PduRouter->OnEntityState.AddDynamic(this, &ACesiumDISDemoManager::HandleEntityStatePDU);
-		PduRouter->OnEntityStateUpdate.AddDynamic(this, &ACesiumDISDemoManager::HandleEntityStateUpdatePDU);
-		PduRouter->OnRemoveEntity.AddDynamic(this, &ACesiumDISDemoManager::HandleRemoveEntityPDU);
-		PduRouter->Bind(PduProcessor, Filter);
+		FActorSpawnParameters GeoSpawnParams;
+		GeoSpawnParams.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+		AGeoReferencingSystem* GeoRef = GetWorld()->SpawnActor<AGeoReferencingSystem>(
+			AGeoReferencingSystem::StaticClass(), FVector::ZeroVector, FRotator::ZeroRotator, GeoSpawnParams);
+		if (GeoRef)
+		{
+			GeoRef->SetActorLabel(TEXT("DIS_GeoReferencingSystem"));
+		}
+	}
+
+	// Spawn and configure GRILL ADISGameManager
+	FActorSpawnParameters SpawnParams;
+	SpawnParams.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+	DISGameManager = GetWorld()->SpawnActor<ADISGameManager>(
+		ADISGameManager::StaticClass(), FVector::ZeroVector, FRotator::ZeroRotator, SpawnParams);
+
+	if (DISGameManager)
+	{
+		DISGameManager->ExerciseID = ExerciseID;
+		DISGameManager->SiteID = 0;
+		DISGameManager->ApplicationID = 0;
+		DISGameManager->AutoConnectReceiveAddresses = false;
+
+		// Create wildcard DISClassEnumMappings in C++ (all entity types -> ACesiumDISEntityActor)
+		UDISClassEnumMappings* EnumMappings = NewObject<UDISClassEnumMappings>();
+		FDISClassEnumStruct WildcardMapping;
+		WildcardMapping.DISEntity = ACesiumDISEntityActor::StaticClass();
+		FEntityType WildcardType;
+		WildcardType.bUseSpecific_EntityKind = false;
+		WildcardType.bUseSpecific_Domain = false;
+		WildcardType.bUseSpecific_Country = false;
+		WildcardType.bUseSpecific_Category = false;
+		WildcardType.bUseSpecific_Subcategory = false;
+		WildcardType.bUseSpecific_Specific = false;
+		WildcardType.bUseSpecific_Extra = false;
+		WildcardMapping.AssociatedDISEnumerations.Add(WildcardType);
+		EnumMappings->DISClassEnumArray.Add(WildcardMapping);
+		DISGameManager->DISClassEnum = EnumMappings;
 	}
 
 	if (const UCesiumDISEntityVisualSettings* VisualSettings = GetDefault<UCesiumDISEntityVisualSettings>())
@@ -258,31 +308,12 @@ void ACesiumDISDemoManager::HandleFocusShortcut()
 	HandleFocusSelectedEntityClicked();
 }
 
-void ACesiumDISDemoManager::AutoRestoreFreeViewIfNeeded(const FEntityID& RemovedEntityID)
-{
-	if (bHasSelectedEntity && RemovedEntityID == SelectedEntityID)
-	{
-		if (CameraRig && CameraRig->GetViewMode() != ECesiumDISEntityViewMode::FreeFlying)
-		{
-			CameraRig->RestoreFreeView(GetWorld() ? GetWorld()->GetFirstPlayerController() : nullptr);
-		}
-		bHasSelectedEntity = false;
-		HideSelectedEntityPanel();
-	}
-}
-
 void ACesiumDISDemoManager::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
 	DestroyEntitiesPanel();
 	DestroyOptionsPanel();
 	DestroyStatusPanel();
 	StopListening();
-
-	if (PduRouter)
-	{
-		PduRouter->Unbind();
-	}
-
 	ClearEntities();
 	Super::EndPlay(EndPlayReason);
 }
@@ -290,7 +321,6 @@ void ACesiumDISDemoManager::EndPlay(const EEndPlayReason::Type EndPlayReason)
 void ACesiumDISDemoManager::Tick(float DeltaTime)
 {
 	Super::Tick(DeltaTime);
-	RemoveStaleEntities();
 	RefreshEntityListItems();
 
 	// Pawn 碰撞调整（一次性）：禁用所有碰撞组件使相机能自由飞行到任何高度
@@ -380,8 +410,6 @@ void ACesiumDISDemoManager::ClearEntities()
 	}
 
 	EntityActors.Empty();
-	LastUpdateTimes.Empty();
-	LastEntityStatePdus.Empty();
 }
 
 FCesiumDISStatusSnapshot ACesiumDISDemoManager::GetStatusSnapshot() const
@@ -412,139 +440,52 @@ FCesiumDISStatusSnapshot ACesiumDISDemoManager::GetStatusSnapshot() const
 	return Snapshot;
 }
 
-void ACesiumDISDemoManager::HandleEntityStatePDU(FEntityStatePDU Pdu)
+void ACesiumDISDemoManager::RegisterEntity(FEntityID ID, ACesiumDISEntityActor* Actor)
 {
-	ACesiumDISEntityActor* EntityActor = FindOrSpawnEntity(Pdu);
-	if (!EntityActor)
-	{
-		SetWarning(TEXT("Failed to spawn DIS entity"));
-		return;
-	}
+	EntityActors.Add(ID, Actor);
 
-	EntityActor->HandleEntityStatePDU(Pdu);
-	LastUpdateTimes.Add(Pdu.EntityID, GetWorld() ? GetWorld()->GetTimeSeconds() : 0.0f);
-	LastEntityStatePdus.Add(Pdu.EntityID, Pdu);
+	// Apply current movement mode and camera sensitivity to the new entity
+	if (Actor)
+	{
+		Actor->OrbitRotationSensitivity = CurrentOrbitSensitivity;
+		Actor->ZoomSensitivity = CurrentZoomSensitivity;
+	}
+	ApplyMovementModeToEntities();
+}
+
+void ACesiumDISDemoManager::UnregisterEntity(FEntityID ID)
+{
+	EntityActors.Remove(ID);
+	if (bHasSelectedEntity && ID == SelectedEntityID)
+	{
+		bHasSelectedEntity = false;
+		if (CameraRig)
+		{
+			CameraRig->RestoreFreeView(GetWorld() ? GetWorld()->GetFirstPlayerController() : nullptr);
+		}
+		HideSelectedEntityPanel();
+		if (EntityListViewWidget.IsValid())
+		{
+			EntityListViewWidget->ClearSelection();
+		}
+	}
+}
+
+void ACesiumDISDemoManager::NotifyPduReceived()
+{
 	LastPduWorldTime = GetWorld() ? GetWorld()->GetTimeSeconds() : LastPduWorldTime;
 }
 
-void ACesiumDISDemoManager::HandleEntityStateUpdatePDU(FEntityStateUpdatePDU Pdu)
+void ACesiumDISDemoManager::ApplyMovementModeToEntities()
 {
-	if (ACesiumDISEntityActor* EntityActor = EntityActors.FindRef(Pdu.EntityID))
+	for (const TPair<FEntityID, TObjectPtr<ACesiumDISEntityActor>>& Pair : EntityActors)
 	{
-		EntityActor->HandleEntityStateUpdatePDU(Pdu);
-		LastUpdateTimes.Add(Pdu.EntityID, GetWorld() ? GetWorld()->GetTimeSeconds() : 0.0f);
-		FEntityStatePDU Converted;
-		Converted = Pdu;
-		LastEntityStatePdus.Add(Pdu.EntityID, Converted);
-		LastPduWorldTime = GetWorld() ? GetWorld()->GetTimeSeconds() : LastPduWorldTime;
-	}
-}
-
-void ACesiumDISDemoManager::HandleRemoveEntityPDU(FRemoveEntityPDU Pdu)
-{
-	const FEntityID Key = Pdu.ReceivingEntityID;
-	AutoRestoreFreeViewIfNeeded(Key);
-	if (ACesiumDISEntityActor* EntityActor = EntityActors.FindRef(Key))
-	{
-		EntityActor->Destroy();
-	}
-	EntityActors.Remove(Key);
-	LastUpdateTimes.Remove(Key);
-	LastEntityStatePdus.Remove(Key);
-}
-
-ACesiumDISEntityActor* ACesiumDISDemoManager::FindOrSpawnEntity(const FEntityStatePDU& Pdu)
-{
-	if (ACesiumDISEntityActor* Existing = EntityActors.FindRef(Pdu.EntityID))
-	{
-		return Existing;
-	}
-
-	UWorld* World = GetWorld();
-	if (!World)
-	{
-		return nullptr;
-	}
-
-	TSubclassOf<ACesiumDISEntityActor> SpawnClass = EntityActorClass;
-	if (!SpawnClass.Get())
-	{
-		switch (Pdu.EntityType.Domain)
+		if (Pair.Value && Pair.Value->GetGrDISReceiveComponent())
 		{
-		case 2:  SpawnClass = ACesiumDISAirEntity::StaticClass();  break;
-		case 1:  SpawnClass = ACesiumDISLandEntity::StaticClass(); break;
-		default: SpawnClass = ACesiumDISEntityActor::StaticClass(); break;
+			UDISReceiveComponent* Comp = Pair.Value->GetGrDISReceiveComponent();
+			Comp->PerformDeadReckoning = (MovementMode != ECesiumDISMovementMode::RawPDU);
+			Comp->PerformDeadReckoningSmoothing = (MovementMode == ECesiumDISMovementMode::DeadReckoningSmoothed);
 		}
-	}
-
-	FActorSpawnParameters SpawnParams;
-	SpawnParams.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
-
-	ACesiumDISEntityActor* NewActor = World->SpawnActor<ACesiumDISEntityActor>(SpawnClass, FVector::ZeroVector, FRotator::ZeroRotator, SpawnParams);
-	if (!NewActor)
-	{
-		return nullptr;
-	}
-
-	NewActor->InitializeFromEntityState(Pdu, ResolveVisualProfile(Pdu), MovementMode);
-	if (const UCesiumDISSettings* Settings = GetDefault<UCesiumDISSettings>())
-	{
-		NewActor->SetVisualizationOptions(
-			Settings->Visualization.bShowLabels,
-			Settings->Visualization.bShowTrails,
-			Settings->Visualization.MaxTrailPointsPerEntity);
-	}
-	NewActor->OrbitRotationSensitivity = CurrentOrbitSensitivity;
-	NewActor->ZoomSensitivity = CurrentZoomSensitivity;
-	EntityActors.Add(Pdu.EntityID, NewActor);
-	// Do NOT auto-select entities; user must double-click to select
-	return NewActor;
-}
-
-FCesiumDISVisualProfile ACesiumDISDemoManager::ResolveVisualProfile(const FEntityStatePDU& Pdu) const
-{
-	if (const UCesiumDISEntityVisualSettings* VisualSettings = GetDefault<UCesiumDISEntityVisualSettings>())
-	{
-		FCesiumDISVisualProfile SettingsProfile;
-		if (VisualSettings->ResolveVisualProfile(Pdu, SettingsProfile))
-		{
-			return SettingsProfile;
-		}
-	}
-
-	FCesiumDISVisualProfile DefaultProfile;
-	DefaultProfile.Scale = 1.0f;
-	DefaultProfile.LabelOffset = FVector(0.0, 0.0, 220.0);
-	return DefaultProfile;
-}
-
-void ACesiumDISDemoManager::RemoveStaleEntities()
-{
-	if (!GetWorld())
-	{
-		return;
-	}
-
-	const float Now = GetWorld()->GetTimeSeconds();
-	TArray<FEntityID> StaleKeys;
-	for (const TPair<FEntityID, float>& Pair : LastUpdateTimes)
-	{
-		if (Now - Pair.Value > EntityTimeoutSeconds)
-		{
-			StaleKeys.Add(Pair.Key);
-		}
-	}
-
-	for (const FEntityID& Key : StaleKeys)
-	{
-		AutoRestoreFreeViewIfNeeded(Key);
-		if (ACesiumDISEntityActor* EntityActor = EntityActors.FindRef(Key))
-		{
-			EntityActor->Destroy();
-		}
-		EntityActors.Remove(Key);
-		LastUpdateTimes.Remove(Key);
-		LastEntityStatePdus.Remove(Key);
 	}
 }
 
@@ -966,6 +907,7 @@ FReply ACesiumDISDemoManager::HandleCycleMovementModeClicked()
 		MovementMode = ECesiumDISMovementMode::RawPDU;
 		break;
 	}
+	ApplyMovementModeToEntities();
 	return FReply::Handled();
 }
 
@@ -1040,11 +982,9 @@ void ACesiumDISDemoManager::ApplyOptionsPanelValues()
 
 	ApplySensitivityValues();
 
-	if (PduRouter)
+	if (DISGameManager)
 	{
-		FCesiumDISPduFilter Filter;
-		Filter.ExerciseID = static_cast<uint8>(FMath::Clamp(ExerciseID, 0, 255));
-		PduRouter->SetFilter(Filter);
+		DISGameManager->ExerciseID = ExerciseID;
 	}
 }
 
@@ -1310,8 +1250,9 @@ FCesiumDISEntityHudData ACesiumDISDemoManager::GetSelectedEntityHudData() const
 		if (ACesiumDISEntityActor* EntityActor = EntityActors.FindRef(SelectedEntityID))
 		{
 			const float Now = GetWorld() ? GetWorld()->GetTimeSeconds() : 0.0f;
-			FCesiumDISEntityHudData Data = EntityActor->GetHudData(Now, LastUpdateTimes.FindRef(SelectedEntityID));
-			Data.MappedClassName = EntityActor->IsUsingFallbackVisual() ? TEXT("未映射") : ResolveMappedClassName(LastEntityStatePdus.FindRef(SelectedEntityID).EntityType);
+			FCesiumDISEntityHudData Data = EntityActor->GetHudData(Now);
+			const FEntityStatePDU& Pdu = EntityActor->GetMostRecentEntityStatePdu();
+			Data.MappedClassName = EntityActor->IsUsingFallbackVisual() ? TEXT("未映射") : ResolveMappedClassName(Pdu.EntityType);
 			return Data;
 		}
 	}
@@ -1517,16 +1458,16 @@ void ACesiumDISDemoManager::RefreshEntityListItems()
 			{
 				if (Item->EntityID == Pair.Key)
 				{
-					const float LastUpdate = LastUpdateTimes.FindRef(Pair.Key);
-					FCesiumDISEntityHudData Data = Pair.Value->GetHudData(Now, LastUpdate);
-					Data.MappedClassName = ResolveMappedClassName(LastEntityStatePdus.FindRef(Pair.Key).EntityType);
+					FCesiumDISEntityHudData Data = Pair.Value->GetHudData(Now);
+					const FEntityStatePDU& Pdu = Pair.Value->GetMostRecentEntityStatePdu();
+					Data.MappedClassName = ResolveMappedClassName(Pdu.EntityType);
 					Item->Marking = Data.Marking;
 					Item->DisIdText = Data.DisIdText;
 					Item->SpeedMps = Data.SpeedMetersPerSecond;
 					Item->MovementModeText = Data.MovementModeText;
 					Item->SecondsSinceUpdate = Data.SecondsSinceUpdate;
 					Item->MappedClassName = Pair.Value->IsUsingFallbackVisual() ? TEXT("未映射") : Data.MappedClassName;
-					Item->ForceIDRaw = static_cast<uint8>(LastEntityStatePdus.FindRef(Pair.Key).ForceID);
+					Item->ForceIDRaw = static_cast<uint8>(Pdu.ForceID);
 					Item->ForceText = Data.ForceText;
 					Item->EntityTypeText = Data.EntityTypeText;
 					Item->bIsSelected = bHasSelectedEntity && Pair.Key == SelectedEntityID;
@@ -1545,9 +1486,9 @@ void ACesiumDISDemoManager::RefreshEntityListItems()
 	{
 		if (!IsValid(Pair.Value)) continue;
 
-		const float LastUpdate = LastUpdateTimes.FindRef(Pair.Key);
-		FCesiumDISEntityHudData Data = Pair.Value->GetHudData(Now, LastUpdate);
-		Data.MappedClassName = ResolveMappedClassName(LastEntityStatePdus.FindRef(Pair.Key).EntityType);
+		FCesiumDISEntityHudData Data = Pair.Value->GetHudData(Now);
+		const FEntityStatePDU& Pdu = Pair.Value->GetMostRecentEntityStatePdu();
+		Data.MappedClassName = ResolveMappedClassName(Pdu.EntityType);
 
 		auto Item = MakeShared<FEntityListItemData>();
 		Item->EntityID = Pair.Key;
@@ -1557,7 +1498,7 @@ void ACesiumDISDemoManager::RefreshEntityListItems()
 		Item->MovementModeText = Data.MovementModeText;
 		Item->SecondsSinceUpdate = Data.SecondsSinceUpdate;
 		Item->MappedClassName = Pair.Value->IsUsingFallbackVisual() ? TEXT("未映射") : Data.MappedClassName;
-		Item->ForceIDRaw = static_cast<uint8>(LastEntityStatePdus.FindRef(Pair.Key).ForceID);
+		Item->ForceIDRaw = static_cast<uint8>(Pdu.ForceID);
 		Item->ForceText = Data.ForceText;
 		Item->EntityTypeText = Data.EntityTypeText;
 		Item->bIsSelected = bHasSelectedEntity && Pair.Key == SelectedEntityID;
@@ -1621,7 +1562,7 @@ void ACesiumDISDemoManager::ShowSelectedEntityPanel()
 									{
 										if (!WeakThis.IsValid()) return CesiumDISStyle::ForceUnknown;
 										const FCesiumDISEntityHudData D = WeakThis->GetSelectedEntityHudData();
-										return CesiumDISStyle::GetForceColor(static_cast<uint8>(WeakThis->LastEntityStatePdus.FindRef(WeakThis->SelectedEntityID).ForceID));
+										return CesiumDISStyle::GetForceColor(WeakThis->GetSelectedEntityHudData().ForceIDRaw);
 									})
 								]
 							]
@@ -1647,8 +1588,7 @@ void ACesiumDISDemoManager::ShowSelectedEntityPanel()
 								.ColorAndOpacity_Lambda([WeakThis]()
 								{
 									if (!WeakThis.IsValid()) return CesiumDISStyle::ForceUnknown;
-									const uint8 FID = static_cast<uint8>(WeakThis->LastEntityStatePdus.FindRef(WeakThis->SelectedEntityID).ForceID);
-									return CesiumDISStyle::GetForceColor(FID);
+						return CesiumDISStyle::GetForceColor(WeakThis->GetSelectedEntityHudData().ForceIDRaw);
 								})
 								.Font(FCoreStyle::GetDefaultFontStyle("Bold", 13))
 							]
@@ -1721,18 +1661,13 @@ void ACesiumDISDemoManager::ShowSelectedEntityPanel()
 								.Text_Lambda([WeakThis]()
 								{
 									if (!WeakThis.IsValid()) return FText::GetEmpty();
-									const auto& Pdus = WeakThis->LastEntityStatePdus;
-									const auto* Pdu = Pdus.Find(WeakThis->SelectedEntityID);
-									const uint8 FID = Pdu ? static_cast<uint8>(Pdu->ForceID) : 0;
-									return FText::FromString(FString::Printf(TEXT("%s (ForceID=%d)"), *CesiumDISStyle::GetForceText(FID), FID));
+						const uint8 FID = WeakThis->GetSelectedEntityHudData().ForceIDRaw;
+						return FText::FromString(FString::Printf(TEXT("%s (ForceID=%d)"), *CesiumDISStyle::GetForceText(FID), FID));
 								})
 								.ColorAndOpacity_Lambda([WeakThis]()
 								{
 									if (!WeakThis.IsValid()) return CesiumDISStyle::ForceUnknown;
-									const auto& Pdus = WeakThis->LastEntityStatePdus;
-									const auto* Pdu = Pdus.Find(WeakThis->SelectedEntityID);
-									const uint8 FID = Pdu ? static_cast<uint8>(Pdu->ForceID) : 0;
-									return CesiumDISStyle::GetForceColor(FID);
+						return CesiumDISStyle::GetForceColor(WeakThis->GetSelectedEntityHudData().ForceIDRaw);
 								})
 								.Font(FCoreStyle::GetDefaultFontStyle("Mono", 12))
 							]

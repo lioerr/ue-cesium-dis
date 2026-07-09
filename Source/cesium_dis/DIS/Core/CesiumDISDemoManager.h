@@ -12,7 +12,7 @@
 class ACesiumDISEntityActor;
 class UCesiumDISCameraRigComponent;
 class UCesiumDISNetworkSubsystem;
-class UCesiumDISPduRouter;
+class ADISGameManager;
 class UDISClassEnumMappings;
 class UPDUProcessor;
 class SEditableTextBox;
@@ -33,7 +33,6 @@ struct FEntityListItemData
 	FString MappedClassName;
 	bool bIsSelected = false;
 
-	// === Tactical UI fields ===
 	uint8 ForceIDRaw = 0;
 	FString ForceText;
 	FString EntityTypeText;
@@ -50,6 +49,9 @@ public:
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 	virtual void Tick(float DeltaTime) override;
 
+	UFUNCTION(BlueprintPure, Category = "Cesium DIS|Demo", meta = (WorldContext = "WorldContextObject"))
+	static ACesiumDISDemoManager* Get(UObject* WorldContextObject);
+
 	UFUNCTION(BlueprintCallable, Category = "Cesium DIS|Demo")
 	bool StartListening();
 
@@ -61,6 +63,10 @@ public:
 
 	UFUNCTION(BlueprintPure, Category = "Cesium DIS|Demo")
 	FCesiumDISStatusSnapshot GetStatusSnapshot() const;
+
+	void RegisterEntity(FEntityID ID, ACesiumDISEntityActor* Actor);
+	void UnregisterEntity(FEntityID ID);
+	void NotifyPduReceived();
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Cesium DIS|Network")
 	FString ListenAddress = TEXT("0.0.0.0");
@@ -93,18 +99,6 @@ public:
 	bool bShowOptionsPanelOnBeginPlay = true;
 
 private:
-	UFUNCTION()
-	void HandleEntityStatePDU(FEntityStatePDU Pdu);
-
-	UFUNCTION()
-	void HandleEntityStateUpdatePDU(FEntityStateUpdatePDU Pdu);
-
-	UFUNCTION()
-	void HandleRemoveEntityPDU(FRemoveEntityPDU Pdu);
-
-	ACesiumDISEntityActor* FindOrSpawnEntity(const FEntityStatePDU& Pdu);
-	FCesiumDISVisualProfile ResolveVisualProfile(const FEntityStatePDU& Pdu) const;
-	void RemoveStaleEntities();
 	void SetWarning(const FString& Warning);
 	void CreateOptionsPanel();
 	void DestroyOptionsPanel();
@@ -121,9 +115,9 @@ private:
 	void HandleNextDirectViewShortcut();
 	void HandleToggleOptionsShortcut();
 	void HandleFocusShortcut();
-	void AutoRestoreFreeViewIfNeeded(const FEntityID& RemovedEntityID);
 	FCesiumDISEntityHudData GetSelectedEntityHudData() const;
 	FString ResolveMappedClassName(const FEntityType& EntityType) const;
+	void ApplyMovementModeToEntities();
 	FReply HandleStartCaptureClicked();
 	FReply HandleStopCaptureClicked();
 	FReply HandleRestartCaptureClicked();
@@ -144,7 +138,7 @@ private:
 	TObjectPtr<UCesiumDISNetworkSubsystem> NetworkSubsystem = nullptr;
 
 	UPROPERTY(Transient)
-	TObjectPtr<UCesiumDISPduRouter> PduRouter = nullptr;
+	TObjectPtr<ADISGameManager> DISGameManager = nullptr;
 
 	UPROPERTY(VisibleAnywhere, Category = "Cesium DIS|Camera")
 	TObjectPtr<UCesiumDISCameraRigComponent> CameraRig = nullptr;
@@ -152,8 +146,6 @@ private:
 	UPROPERTY(Transient)
 	TMap<FEntityID, TObjectPtr<ACesiumDISEntityActor>> EntityActors;
 
-	TMap<FEntityID, float> LastUpdateTimes;
-	TMap<FEntityID, FEntityStatePDU> LastEntityStatePdus;
 	TSharedPtr<SWidget> OptionsPanelWidget;
 	TSharedPtr<SWidget> StatusPanelWidget;
 	TSharedPtr<SWidget> EntitiesPanelWidget;
@@ -165,7 +157,6 @@ private:
 	TSharedPtr<SEditableTextBox> OrbitSensitivityTextBox;
 	TSharedPtr<SEditableTextBox> ZoomSensitivityTextBox;
 
-	// === 可点击实体列表 ===
 	TArray<TSharedPtr<FEntityListItemData>> EntityListItems;
 	TSharedPtr<SListView<TSharedPtr<FEntityListItemData>>> EntityListViewWidget;
 	TSet<FString> LastEntityKeySet;
@@ -177,11 +168,9 @@ private:
 	void HandleEntityListDoubleClicked(TSharedPtr<FEntityListItemData> Item);
 	void RefreshEntityListItems();
 
-	// === 选中面板动态可见性 ===
 	void ShowSelectedEntityPanel();
 	void HideSelectedEntityPanel();
 
-	// === 自由视角高度修复 ===
 	bool bPawnCollisionAdjusted = false;
 
 	float CurrentOrbitSensitivity = 1.0f;

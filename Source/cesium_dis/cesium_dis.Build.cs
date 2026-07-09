@@ -26,6 +26,7 @@ public class cesium_dis : ModuleRules
 			"JsonUtilities",
 			"CesiumRuntime",
 			"DISRuntime",
+			"GeoReferencing",
 			"ProceduralMeshComponent",
 			"Niagara"
 		});

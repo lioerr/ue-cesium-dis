@@ -25,6 +25,9 @@ struct FCesiumDISEntityHudData
 	float RollDegrees = 0.0f;
 	float SecondsSinceUpdate = -1.0f;
 
+	/** Raw force ID (0-255) for UI color/text. */
+	uint8 ForceIDRaw = 0;
+
 	static FCesiumDISEntityHudData FromEntityState(const FEntityStatePDU& Pdu, float InSecondsSinceUpdate, ECesiumDISMovementMode InMovementMode)
 	{
 		FCesiumDISEntityHudData Data;
@@ -43,6 +46,7 @@ struct FCesiumDISEntityHudData
 		Data.PitchDegrees = FMath::RadiansToDegrees(Pdu.EntityOrientation.Pitch);
 		Data.RollDegrees = FMath::RadiansToDegrees(Pdu.EntityOrientation.Roll);
 		Data.SecondsSinceUpdate = InSecondsSinceUpdate;
+		Data.ForceIDRaw = static_cast<uint8>(Pdu.ForceID);
 		return Data;
 	}
 

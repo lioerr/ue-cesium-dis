@@ -37,7 +37,7 @@ ACesiumDISEntityActor::ACesiumDISEntityActor()
 	LabelWidgetComponent = CreateDefaultSubobject<UWidgetComponent>(TEXT("LabelWidget"));
 	LabelWidgetComponent->SetupAttachment(Root);
 	LabelWidgetComponent->SetWidgetSpace(EWidgetSpace::Screen);
-	LabelWidgetComponent->SetDrawSize(FVector2D(80.0f, 20.0f)); // initial; updated dynamically in UpdateLabel
+	LabelWidgetComponent->SetDrawAtDesiredSize(true); // auto-size to widget content
 	LabelWidgetComponent->SetVisibility(false);
 	LabelWidgetComponent->SetCastShadow(false);
 	LabelWidgetComponent->SetWidgetClass(UCesiumDISEntityLabelWidget::StaticClass());
@@ -57,6 +57,18 @@ ACesiumDISEntityActor::ACesiumDISEntityActor()
 
 	ReceiveComponent = CreateDefaultSubobject<UCesiumDISReceiveComponent>(TEXT("DISReceiveState"));
 	TrailComponent = CreateDefaultSubobject<UCesiumDISTrailComponent>(TEXT("DISTrail"));
+
+	SelectionIndicator = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("SelectionIndicator"));
+	SelectionIndicator->SetupAttachment(Root);
+	static ConstructorHelpers::FObjectFinder<UStaticMesh> CylinderMesh(TEXT("/Engine/BasicShapes/Cylinder.Cylinder"));
+	if (CylinderMesh.Succeeded())
+	{
+		SelectionIndicator->SetStaticMesh(CylinderMesh.Object);
+	}
+	SelectionIndicator->SetRelativeScale3D(FVector(2.5f, 2.5f, 0.02f));
+	SelectionIndicator->SetRelativeLocation(FVector(0.0f, 0.0f, -2.0f));
+	SelectionIndicator->SetVisibility(false);
+	SelectionIndicator->SetCastShadow(false);
 }
 
 void ACesiumDISEntityActor::BeginPlay()
@@ -78,6 +90,7 @@ void ACesiumDISEntityActor::Tick(float DeltaTime)
 
 	// Billboard: update label orientation every frame to face camera
 	UpdateLabel();
+	TickEffects(DeltaTime);
 
 	if (!ReceiveComponent)
 	{
@@ -130,6 +143,17 @@ void ACesiumDISEntityActor::InitializeFromEntityState(const FEntityStatePDU& Pdu
 	}
 
 	ApplyVisualProfile();
+
+	// Set selection indicator color (amber)
+	if (SelectionIndicator)
+	{
+		UMaterialInstanceDynamic* SelMat = SelectionIndicator->CreateDynamicMaterialInstance(0);
+		if (SelMat)
+		{
+			SelMat->SetVectorParameterValue(TEXT("Color"), FLinearColor(0.85f, 0.65f, 0.20f, 1.0f));
+		}
+	}
+
 	UpdateLabel();
 	HandleEntityStatePDU(Pdu);
 }
@@ -350,30 +374,20 @@ void ACesiumDISEntityActor::UpdateLabel()
 			: Marking;
 		LabelWidget->SetLabelText(EntityName);
 		LabelWidget->SetForceID(static_cast<uint8>(ForceID));
+	}
 
-		// Auto-size: get desired size from text content, then apply distance-based scaling
-		FVector2D BaseSize = LabelWidget->GetDesiredLabelSize();
-
-		// Distance-based scale: keep label readable at range (like DCS)
-		if (APlayerController* PC = GetWorld() ? GetWorld()->GetFirstPlayerController() : nullptr)
+	// Distance-based render scale: keep label readable at range (like DCS)
+	// bDrawAtDesiredSize handles auto-sizing; RenderScale handles distance scaling
+	if (APlayerController* PC = GetWorld() ? GetWorld()->GetFirstPlayerController() : nullptr)
+	{
+		if (APlayerCameraManager* CameraManager = PC ? PC->PlayerCameraManager : nullptr)
 		{
-			if (APlayerCameraManager* CameraManager = PC ? PC->PlayerCameraManager : nullptr)
-			{
-				const float Distance = FMath::Max(
-					FVector::Distance(CameraManager->GetCameraLocation(),
+			const float Distance = FMath::Max(
+				FVector::Distance(CameraManager->GetCameraLocation(),
 									  LabelWidgetComponent->GetComponentLocation()), 1.0f);
-				constexpr float ReferenceDistance = 5000.0f;
-				const float ScaleFactor = FMath::Clamp(Distance / ReferenceDistance, 0.5f, 3.0f);
-				LabelWidgetComponent->SetDrawSize(FVector2D(BaseSize.X * ScaleFactor, BaseSize.Y * ScaleFactor));
-			}
-			else
-			{
-				LabelWidgetComponent->SetDrawSize(BaseSize);
-			}
-		}
-		else
-		{
-			LabelWidgetComponent->SetDrawSize(BaseSize);
+			constexpr float ReferenceDistance = 5000.0f;
+			const float ScaleFactor = FMath::Clamp(Distance / ReferenceDistance, 0.5f, 3.0f);
+			LabelWidgetComponent->SetRelativeScale3D(FVector(ScaleFactor, ScaleFactor, ScaleFactor));
 		}
 	}
 
@@ -393,5 +407,13 @@ FColor ACesiumDISEntityActor::GetForceColor() const
 	case 2: case 5:  return FColor(204, 51, 51);    // Red (敌方)
 	case 3: case 6:  return FColor(204, 191, 51);   // Yellow (中立)
 	default:         return FColor(191, 191, 191);  // White (未知)
+	}
+}
+
+void ACesiumDISEntityActor::SetSelected(bool bSelected)
+{
+	if (SelectionIndicator)
+	{
+		SelectionIndicator->SetVisibility(bSelected);
 	}
 }

@@ -27,7 +27,7 @@ public:
 	ACesiumDISEntityActor();
 	virtual void Tick(float DeltaTime) override;
 
-	void InitializeFromEntityState(const FEntityStatePDU& Pdu, const FCesiumDISVisualProfile& InProfile, ECesiumDISMovementMode InMovementMode);
+	virtual void InitializeFromEntityState(const FEntityStatePDU& Pdu, const FCesiumDISVisualProfile& InProfile, ECesiumDISMovementMode InMovementMode);
 	void HandleEntityStatePDU(const FEntityStatePDU& Pdu);
 	void HandleEntityStateUpdatePDU(const FEntityStateUpdatePDU& Pdu);
 
@@ -39,6 +39,8 @@ public:
 
 	UFUNCTION(BlueprintPure, Category = "Cesium DIS|Entity")
 	bool IsUsingFallbackVisual() const { return bUsingFallbackVisual; }
+
+	void SetSelected(bool bSelected);
 
 	FCesiumDISEntityHudData GetHudData(float CurrentWorldTime, float LastUpdateWorldTime) const;
 	void ApplyCameraViewMode(ECesiumDISEntityViewMode ViewMode);
@@ -102,8 +104,22 @@ protected:
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Components")
 	TObjectPtr<UCesiumDISTrailComponent> TrailComponent;
 
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Components")
+	TObjectPtr<UStaticMeshComponent> SelectionIndicator;
+
+	// === Virtual interface for subclasses ===
+	virtual void ApplyVisualProfile();
+	virtual void TickEffects(float DeltaTime) {}
+
+	// === Promoted from private for subclass access ===
+	FEntityID EntityID;
+	FString Marking;
+	EForceID ForceID = EForceID::Other;
+	FCesiumDISVisualProfile VisualProfile;
+	bool bUsingFallbackVisual = false;
+	bool bShowTrails = false;
+
 private:
-	void ApplyVisualProfile();
 	void ApplyStateToCesium(const FEntityStatePDU& Pdu, bool bAllowJumpReset);
 	void UpdateFollowCameraTransform(float DeltaTime);
 	void UpdateLabel();
@@ -118,11 +134,4 @@ private:
 	/** Smoothed ECEF position for DeadReckoningSmoothed mode to prevent stuttering. */
 	FVector SmoothedEcefLocation = FVector::ZeroVector;
 	bool bHasSmoothedLocation = false;
-
-	FEntityID EntityID;
-	FString Marking;
-	EForceID ForceID = EForceID::Other;
-	FCesiumDISVisualProfile VisualProfile;
-	bool bUsingFallbackVisual = false;
-	bool bShowTrails = false;
 };

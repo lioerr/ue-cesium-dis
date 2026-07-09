@@ -49,14 +49,14 @@ struct FCesiumDISEntityHudData
 	{
 		switch (static_cast<uint8>(ForceID))
 		{
-		case 1:
+		case 1: case 4:
 			return TEXT("友方");
-		case 2:
+		case 2: case 5:
 			return TEXT("敌方");
-		case 3:
+		case 3: case 6:
 			return TEXT("中立");
 		default:
-			return TEXT("其他");
+			return TEXT("未知");
 		}
 	}
 

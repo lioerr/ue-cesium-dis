@@ -1,6 +1,6 @@
 #if WITH_DEV_AUTOMATION_TESTS
 
-#include "DIS/CesiumDISPduRouter.h"
+#include "CesiumDISPduRouter.h"
 #include "Misc/AutomationTest.h"
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCesiumDISPduRouterFilterTest, "cesium_dis.DIS.PduRouter.Filtering", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)

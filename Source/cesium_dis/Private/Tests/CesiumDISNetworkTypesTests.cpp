@@ -1,6 +1,6 @@
 #if WITH_DEV_AUTOMATION_TESTS
 
-#include "DIS/CesiumDISNetworkTypes.h"
+#include "CesiumDISNetworkTypes.h"
 #include "Misc/AutomationTest.h"
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCesiumDISNetworkStatusTest, "cesium_dis.DIS.Network.StatusHelpers", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)

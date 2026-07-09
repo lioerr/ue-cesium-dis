@@ -32,6 +32,11 @@ struct FEntityListItemData
 	float SecondsSinceUpdate = 0.0f;
 	FString MappedClassName;
 	bool bIsSelected = false;
+
+	// === Tactical UI fields ===
+	uint8 ForceIDRaw = 0;
+	FString ForceText;
+	FString EntityTypeText;
 };
 
 UCLASS(BlueprintType)
@@ -121,7 +126,6 @@ private:
 	TArray<FCesiumDISEntityHudData> GetEntityHudData() const;
 	FCesiumDISEntityHudData GetSelectedEntityHudData() const;
 	FString ResolveMappedClassName(const FEntityType& EntityType) const;
-	FText MakeSelectedEntityPanelText() const;
 	FReply HandleStartCaptureClicked();
 	FReply HandleStopCaptureClicked();
 	FReply HandleRestartCaptureClicked();
@@ -173,6 +177,7 @@ private:
 		TSharedPtr<FEntityListItemData> Item,
 		const TSharedRef<STableViewBase>& OwnerTable);
 	void HandleEntityListSelectionChanged(TSharedPtr<FEntityListItemData> NewSelection, ESelectInfo::Type SelectInfo);
+	void HandleEntityListDoubleClicked(TSharedPtr<FEntityListItemData> Item);
 	void RefreshEntityListItems();
 
 	// === 选中面板动态可见性 ===

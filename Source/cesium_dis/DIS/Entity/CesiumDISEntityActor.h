@@ -15,7 +15,8 @@ class UCameraComponent;
 class USpringArmComponent;
 class UStaticMeshComponent;
 class USkeletalMeshComponent;
-class UTextRenderComponent;
+class UWidgetComponent;
+class UCesiumDISEntityLabelWidget;
 
 UCLASS(BlueprintType)
 class CESIUM_DIS_API ACesiumDISEntityActor : public AActor
@@ -84,7 +85,7 @@ protected:
 	TObjectPtr<USkeletalMeshComponent> SkeletalMesh;
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Components")
-	TObjectPtr<UTextRenderComponent> Label;
+	TObjectPtr<UWidgetComponent> LabelWidgetComponent;
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Components")
 	TObjectPtr<UCesiumGlobeAnchorComponent> GlobeAnchor;

@@ -1,7 +1,7 @@
 #if WITH_DEV_AUTOMATION_TESTS
 
-#include "DIS/CesiumDISCameraTypes.h"
-#include "DIS/CesiumDISCameraRigComponent.h"
+#include "CesiumDISCameraTypes.h"
+#include "CesiumDISCameraRigComponent.h"
 #include "Misc/AutomationTest.h"
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCesiumDISCameraModeTextTest, "cesium_dis.DIS.Camera.ModeText", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)

@@ -32,7 +32,12 @@ public class cesium_dis : ModuleRules
 		PrivateDependencyModuleNames.AddRange(new string[] {  });
 
 		PublicIncludePaths.Add(ModuleDirectory);
-		PublicIncludePaths.Add(Path.Combine(ModuleDirectory, "DIS"));
+		PublicIncludePaths.Add(Path.Combine(ModuleDirectory, "DIS", "Core"));
+		PublicIncludePaths.Add(Path.Combine(ModuleDirectory, "DIS", "Entity"));
+		PublicIncludePaths.Add(Path.Combine(ModuleDirectory, "DIS", "Network"));
+		PublicIncludePaths.Add(Path.Combine(ModuleDirectory, "DIS", "Camera"));
+		PublicIncludePaths.Add(Path.Combine(ModuleDirectory, "DIS", "UI"));
+		PublicIncludePaths.Add(Path.Combine(ModuleDirectory, "DIS", "Utils"));
 
 		// Uncomment if you are using Slate UI
 		// PrivateDependencyModuleNames.AddRange(new string[] { "Slate", "SlateCore" });

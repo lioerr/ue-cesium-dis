@@ -1,7 +1,7 @@
 #if WITH_DEV_AUTOMATION_TESTS
 
-#include "DIS/CesiumDISEntityVisualSettings.h"
-#include "DIS/CesiumDISVisualProfile.h"
+#include "CesiumDISEntityVisualSettings.h"
+#include "CesiumDISVisualProfile.h"
 #include "Misc/AutomationTest.h"
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCesiumDISVisualProfileMatchingTest, "cesium_dis.DIS.VisualProfile.Matching", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)

@@ -1,6 +1,6 @@
 #if WITH_DEV_AUTOMATION_TESTS
 
-#include "DIS/CesiumDISReceiveComponent.h"
+#include "CesiumDISReceiveComponent.h"
 #include "Misc/AutomationTest.h"
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCesiumDISReceiveComponentRawPduTest, "cesium_dis.DIS.ReceiveComponent.RawPDUState", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)

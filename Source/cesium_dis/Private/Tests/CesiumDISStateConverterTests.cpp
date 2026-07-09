@@ -1,7 +1,7 @@
 #if WITH_DEV_AUTOMATION_TESTS
 
 #include "Misc/AutomationTest.h"
-#include "DIS/CesiumDISStateConverter.h"
+#include "CesiumDISStateConverter.h"
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCesiumDISStateConverterValidityTest, "cesium_dis.DIS.StateConverter.Validity", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 

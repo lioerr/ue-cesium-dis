@@ -1,6 +1,6 @@
 #if WITH_DEV_AUTOMATION_TESTS
 
-#include "DIS/CesiumDISGeoUtils.h"
+#include "CesiumDISGeoUtils.h"
 #include "Misc/AutomationTest.h"
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCesiumDISGeoUtilsDistanceTest, "cesium_dis.DIS.GeoUtils.Distance", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)

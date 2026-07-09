@@ -7,6 +7,7 @@
 #include "CesiumDISSettings.h"
 #include "CesiumDISEntityVisualSettings.h"
 #include "CesiumDISEntityActor.h"
+#include "CesiumDISStyle.h"
 #include "CesiumGlobeAnchorComponent.h"
 #include "Engine/GameInstance.h"
 #include "Engine/GameViewportClient.h"
@@ -67,6 +68,85 @@ public:
 private:
 	FSlateColorBrush BackgroundBrush;
 };
+
+/** Helper: build a structured key-value detail row for the selected entity panel. */
+static TSharedRef<SWidget> MakeDetailRow(
+	const FString& Label,
+	const FText& Value,
+	const FLinearColor& ValueColor = CesiumDISStyle::TacticalGreen)
+{
+	return SNew(SHorizontalBox)
+		+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)
+		  .Padding(FMargin(0.0f, 2.0f, 12.0f, 2.0f))
+		  [
+			  SNew(SBox).WidthOverride(110.0f)
+			  [
+				  SNew(STextBlock)
+				  .Text(FText::FromString(Label))
+				  .ColorAndOpacity(CesiumDISStyle::DimText)
+				  .Font(FCoreStyle::GetDefaultFontStyle("Mono", 11))
+			  ]
+		  ]
+		+ SHorizontalBox::Slot().FillWidth(1.0f).VAlign(VAlign_Center)
+		  [
+			  SNew(STextBlock)
+			  .Text(Value)
+			  .ColorAndOpacity(ValueColor)
+			  .Font(FCoreStyle::GetDefaultFontStyle("Mono", 12))
+		  ];
+}
+
+/** Helper: build a structured key-value detail row with a lambda value producer. */
+template<typename LambdaType>
+static TSharedRef<SWidget> MakeDetailRow_Lambda(
+	TWeakObjectPtr<ACesiumDISDemoManager> WeakThis,
+	const FString& Label,
+	LambdaType ValueProducer,
+	const FLinearColor& ValueColor = CesiumDISStyle::TacticalGreen)
+{
+	return SNew(SHorizontalBox)
+		+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)
+		  .Padding(FMargin(0.0f, 2.0f, 12.0f, 2.0f))
+		  [
+			  SNew(SBox).WidthOverride(110.0f)
+			  [
+				  SNew(STextBlock)
+				  .Text(FText::FromString(Label))
+				  .ColorAndOpacity(CesiumDISStyle::DimText)
+				  .Font(FCoreStyle::GetDefaultFontStyle("Mono", 11))
+			  ]
+		  ]
+		+ SHorizontalBox::Slot().FillWidth(1.0f).VAlign(VAlign_Center)
+		  [
+			  SNew(STextBlock)
+			  .Text_Lambda([WeakThis, ValueProducer]()
+			  {
+				  if (!WeakThis.IsValid()) return FText::GetEmpty();
+				  return ValueProducer(WeakThis.Get());
+			  })
+			  .ColorAndOpacity(ValueColor)
+			  .Font(FCoreStyle::GetDefaultFontStyle("Mono", 12))
+		  ];
+}
+
+/** Helper: build a tactical-style button with colored text. */
+static TSharedRef<SButton> MakeTacticalButton(
+	const FString& InText,
+	const FLinearColor& InTextColor,
+	FOnClicked InOnClicked)
+{
+	return SNew(SButton)
+		.ButtonColorAndOpacity(FLinearColor(0.08f, 0.1f, 0.07f, 0.9f))
+		.ForegroundColor(InTextColor)
+		.ContentPadding(FMargin(10.0f, 4.0f))
+		.OnClicked(InOnClicked)
+		[
+			SNew(STextBlock)
+			.Text(FText::FromString(InText))
+			.ColorAndOpacity(InTextColor)
+			.Font(FCoreStyle::GetDefaultFontStyle("Mono", 11))
+		];
+}
 }
 
 ACesiumDISDemoManager::ACesiumDISDemoManager()
@@ -157,16 +237,6 @@ void ACesiumDISDemoManager::HandleFreeViewShortcut()
 void ACesiumDISDemoManager::HandleNextDirectViewShortcut()
 {
 	HandleSelectNextEntityClicked();
-	if (ACesiumDISEntityActor* EntityActor = bHasSelectedEntity ? EntityActors.FindRef(SelectedEntityID) : nullptr)
-	{
-		if (APlayerController* PC = GetWorld() ? GetWorld()->GetFirstPlayerController() : nullptr)
-		{
-			if (CameraRig)
-			{
-				CameraRig->SetViewMode(PC, EntityActor, ECesiumDISEntityViewMode::Focus);
-			}
-		}
-	}
 }
 
 void ACesiumDISDemoManager::HandleToggleOptionsShortcut()
@@ -422,11 +492,7 @@ ACesiumDISEntityActor* ACesiumDISDemoManager::FindOrSpawnEntity(const FEntitySta
 	NewActor->OrbitRotationSensitivity = CurrentOrbitSensitivity;
 	NewActor->ZoomSensitivity = CurrentZoomSensitivity;
 	EntityActors.Add(Pdu.EntityID, NewActor);
-	if (!bHasSelectedEntity)
-	{
-		SelectedEntityID = Pdu.EntityID;
-		bHasSelectedEntity = true;
-	}
+	// Do NOT auto-select entities; user must double-click to select
 	return NewActor;
 }
 
@@ -568,110 +634,141 @@ void ACesiumDISDemoManager::CreateOptionsPanel()
 			SNew(SBox)
 			.WidthOverride(680.0f)
 			[
-				SNew(SCesiumDISInputBlocker)
-				.BackgroundColor(FLinearColor(0.025f, 0.027f, 0.024f, 1.0f))
-				.Padding(22.0f)
+				SNew(SBorder)
+				.BorderImage(FCoreStyle::Get().GetBrush("WhiteBrush"))
+				.BorderBackgroundColor(CesiumDISStyle::PanelBorder)
+				.Padding(1.0f)
 				[
-					SNew(SVerticalBox)
-					+ SVerticalBox::Slot().AutoHeight().Padding(0.0f, 0.0f, 0.0f, 14.0f)
+					SNew(SCesiumDISInputBlocker)
+					.BackgroundColor(CesiumDISStyle::PanelDark)
+					.Padding(22.0f)
 					[
-						SNew(SHorizontalBox)
-						+ SHorizontalBox::Slot().FillWidth(1.0f).VAlign(VAlign_Center)
+						SNew(SVerticalBox)
+						+ SVerticalBox::Slot().AutoHeight().Padding(0.0f, 0.0f, 0.0f, 14.0f)
+						[
+							SNew(SHorizontalBox)
+							+ SHorizontalBox::Slot().FillWidth(1.0f).VAlign(VAlign_Center)
+							[
+								SNew(STextBlock)
+								.Text(FText::FromString(TEXT("DIS OPTIONS")))
+								.ColorAndOpacity(CesiumDISStyle::TacticalGreen)
+								.Font(FCoreStyle::GetDefaultFontStyle("Bold", 22))
+							]
+							+ SHorizontalBox::Slot().AutoWidth()
+							[
+								MakeTacticalButton(TEXT("X"), CesiumDISStyle::WarningRed,
+									FOnClicked::CreateUObject(this, &ACesiumDISDemoManager::HandleHideOptionsClicked))
+							]
+						]
+						+ SVerticalBox::Slot().AutoHeight().Padding(0.0f, 0.0f, 0.0f, 16.0f)
 						[
 							SNew(STextBlock)
-							.Text(FText::FromString(TEXT("DIS OPTIONS")))
-							.ColorAndOpacity(FSlateColor(FLinearColor(0.86f, 0.98f, 0.90f, 1.0f)))
-							.Font(FCoreStyle::GetDefaultFontStyle("Bold", 24))
+							.Text(FText::FromString(TEXT("Configure DIS receive settings before capture starts.")))
+							.ColorAndOpacity(CesiumDISStyle::DimText)
+							.Font(FCoreStyle::GetDefaultFontStyle("Mono", 11))
 						]
-						+ SHorizontalBox::Slot().AutoWidth()
+						+ SVerticalBox::Slot().AutoHeight().Padding(0.0f, 4.0f)
+						[
+							SNew(STextBlock).Text(FText::FromString(TEXT("Receive IP")))
+							.ColorAndOpacity(CesiumDISStyle::DimText)
+							.Font(FCoreStyle::GetDefaultFontStyle("Mono", 11))
+						]
+						+ SVerticalBox::Slot().AutoHeight().Padding(0.0f, 0.0f, 0.0f, 8.0f)
+						[
+							ListenAddressTextBox.ToSharedRef()
+						]
+						+ SVerticalBox::Slot().AutoHeight().Padding(0.0f, 4.0f)
+						[
+							SNew(STextBlock).Text(FText::FromString(TEXT("Receive Port")))
+							.ColorAndOpacity(CesiumDISStyle::DimText)
+							.Font(FCoreStyle::GetDefaultFontStyle("Mono", 11))
+						]
+						+ SVerticalBox::Slot().AutoHeight().Padding(0.0f, 0.0f, 0.0f, 8.0f)
+						[
+							UDPPortTextBox.ToSharedRef()
+						]
+						+ SVerticalBox::Slot().AutoHeight().Padding(0.0f, 4.0f)
+						[
+							SNew(STextBlock).Text(FText::FromString(TEXT("Exercise ID")))
+							.ColorAndOpacity(CesiumDISStyle::DimText)
+							.Font(FCoreStyle::GetDefaultFontStyle("Mono", 11))
+						]
+						+ SVerticalBox::Slot().AutoHeight().Padding(0.0f, 0.0f, 0.0f, 8.0f)
+						[
+							ExerciseIDTextBox.ToSharedRef()
+						]
+						+ SVerticalBox::Slot().AutoHeight().Padding(0.0f, 4.0f)
+						[
+							SNew(STextBlock).Text(FText::FromString(TEXT("Entity Timeout Seconds")))
+							.ColorAndOpacity(CesiumDISStyle::DimText)
+							.Font(FCoreStyle::GetDefaultFontStyle("Mono", 11))
+						]
+						+ SVerticalBox::Slot().AutoHeight().Padding(0.0f, 0.0f, 0.0f, 12.0f)
+						[
+							EntityTimeoutTextBox.ToSharedRef()
+						]
+						+ SVerticalBox::Slot().AutoHeight().Padding(0.0f, 4.0f)
+						[
+							SNew(STextBlock).Text(FText::FromString(TEXT("环绕旋转灵敏度")))
+							.ColorAndOpacity(CesiumDISStyle::DimText)
+							.Font(FCoreStyle::GetDefaultFontStyle("Mono", 11))
+						]
+						+ SVerticalBox::Slot().AutoHeight().Padding(0.0f, 0.0f, 0.0f, 8.0f)
+						[
+							OrbitSensitivityTextBox.ToSharedRef()
+						]
+						+ SVerticalBox::Slot().AutoHeight().Padding(0.0f, 4.0f)
+						[
+							SNew(STextBlock).Text(FText::FromString(TEXT("缩放灵敏度")))
+							.ColorAndOpacity(CesiumDISStyle::DimText)
+							.Font(FCoreStyle::GetDefaultFontStyle("Mono", 11))
+						]
+						+ SVerticalBox::Slot().AutoHeight().Padding(0.0f, 0.0f, 0.0f, 12.0f)
+						[
+							ZoomSensitivityTextBox.ToSharedRef()
+						]
+						+ SVerticalBox::Slot().AutoHeight().Padding(0.0f, 0.0f, 0.0f, 12.0f)
 						[
 							SNew(SButton)
-							.Text(FText::FromString(TEXT("X")))
-							.OnClicked_UObject(this, &ACesiumDISDemoManager::HandleHideOptionsClicked)
+							.ButtonColorAndOpacity(FLinearColor(0.08f, 0.1f, 0.07f, 0.9f))
+							.ForegroundColor(CesiumDISStyle::Amber)
+							.ContentPadding(FMargin(10.0f, 4.0f))
+							.OnClicked_UObject(this, &ACesiumDISDemoManager::HandleCycleMovementModeClicked)
+							[
+								SNew(STextBlock)
+								.Text_Lambda(MakeModeText)
+								.ColorAndOpacity(CesiumDISStyle::Amber)
+								.Font(FCoreStyle::GetDefaultFontStyle("Mono", 11))
+							]
 						]
-					]
-					+ SVerticalBox::Slot().AutoHeight().Padding(0.0f, 0.0f, 0.0f, 16.0f)
-					[
-						SNew(STextBlock)
-						.Text(FText::FromString(TEXT("Configure DIS receive settings before capture starts.")))
-						.ColorAndOpacity(FSlateColor(FLinearColor(0.62f, 0.72f, 0.68f, 1.0f)))
-					]
-					+ SVerticalBox::Slot().AutoHeight().Padding(0.0f, 4.0f)
-					[
-						SNew(STextBlock).Text(FText::FromString(TEXT("Receive IP")))
-					]
-					+ SVerticalBox::Slot().AutoHeight().Padding(0.0f, 0.0f, 0.0f, 8.0f)
-					[
-						ListenAddressTextBox.ToSharedRef()
-					]
-					+ SVerticalBox::Slot().AutoHeight().Padding(0.0f, 4.0f)
-					[
-						SNew(STextBlock).Text(FText::FromString(TEXT("Receive Port")))
-					]
-					+ SVerticalBox::Slot().AutoHeight().Padding(0.0f, 0.0f, 0.0f, 8.0f)
-					[
-						UDPPortTextBox.ToSharedRef()
-					]
-					+ SVerticalBox::Slot().AutoHeight().Padding(0.0f, 4.0f)
-					[
-						SNew(STextBlock).Text(FText::FromString(TEXT("Exercise ID")))
-					]
-					+ SVerticalBox::Slot().AutoHeight().Padding(0.0f, 0.0f, 0.0f, 8.0f)
-					[
-						ExerciseIDTextBox.ToSharedRef()
-					]
-					+ SVerticalBox::Slot().AutoHeight().Padding(0.0f, 4.0f)
-					[
-						SNew(STextBlock).Text(FText::FromString(TEXT("Entity Timeout Seconds")))
-					]
-					+ SVerticalBox::Slot().AutoHeight().Padding(0.0f, 0.0f, 0.0f, 12.0f)
-					[
-						EntityTimeoutTextBox.ToSharedRef()
-					]
-					+ SVerticalBox::Slot().AutoHeight().Padding(0.0f, 4.0f)
-					[
-						SNew(STextBlock).Text(FText::FromString(TEXT("环绕旋转灵敏度")))
-					]
-					+ SVerticalBox::Slot().AutoHeight().Padding(0.0f, 0.0f, 0.0f, 8.0f)
-					[
-						OrbitSensitivityTextBox.ToSharedRef()
-					]
-					+ SVerticalBox::Slot().AutoHeight().Padding(0.0f, 4.0f)
-					[
-						SNew(STextBlock).Text(FText::FromString(TEXT("缩放灵敏度")))
-					]
-					+ SVerticalBox::Slot().AutoHeight().Padding(0.0f, 0.0f, 0.0f, 12.0f)
-					[
-						ZoomSensitivityTextBox.ToSharedRef()
-					]
-					+ SVerticalBox::Slot().AutoHeight().Padding(0.0f, 0.0f, 0.0f, 12.0f)
-					[
-						SNew(SButton)
-						.Text_Lambda(MakeModeText)
-						.OnClicked_UObject(this, &ACesiumDISDemoManager::HandleCycleMovementModeClicked)
-					]
-					+ SVerticalBox::Slot().AutoHeight()
-					[
-						SNew(SUniformGridPanel).SlotPadding(4.0f)
-						+ SUniformGridPanel::Slot(0, 0)
+						+ SVerticalBox::Slot().AutoHeight()
 						[
-							SNew(SButton).Text(FText::FromString(TEXT("Start Capture"))).OnClicked_UObject(this, &ACesiumDISDemoManager::HandleStartCaptureClicked)
-						]
-						+ SUniformGridPanel::Slot(1, 0)
-						[
-							SNew(SButton).Text(FText::FromString(TEXT("Stop Capture"))).OnClicked_UObject(this, &ACesiumDISDemoManager::HandleStopCaptureClicked)
-						]
-						+ SUniformGridPanel::Slot(0, 1)
-						[
-							SNew(SButton).Text(FText::FromString(TEXT("Restart"))).OnClicked_UObject(this, &ACesiumDISDemoManager::HandleRestartCaptureClicked)
-						]
-						+ SUniformGridPanel::Slot(1, 1)
-						[
-							SNew(SButton).Text(FText::FromString(TEXT("Clear Entities"))).OnClicked_UObject(this, &ACesiumDISDemoManager::HandleClearEntitiesClicked)
-						]
-						+ SUniformGridPanel::Slot(0, 2)
-						[
-							SNew(SButton).Text(FText::FromString(TEXT("Hide Options"))).OnClicked_UObject(this, &ACesiumDISDemoManager::HandleHideOptionsClicked)
+							SNew(SUniformGridPanel).SlotPadding(4.0f)
+							+ SUniformGridPanel::Slot(0, 0)
+							[
+								MakeTacticalButton(TEXT("Start Capture"), CesiumDISStyle::TacticalGreen,
+									FOnClicked::CreateUObject(this, &ACesiumDISDemoManager::HandleStartCaptureClicked))
+							]
+							+ SUniformGridPanel::Slot(1, 0)
+							[
+								MakeTacticalButton(TEXT("Stop Capture"), CesiumDISStyle::WarningRed,
+									FOnClicked::CreateUObject(this, &ACesiumDISDemoManager::HandleStopCaptureClicked))
+							]
+							+ SUniformGridPanel::Slot(0, 1)
+							[
+								MakeTacticalButton(TEXT("Restart"), CesiumDISStyle::Amber,
+									FOnClicked::CreateUObject(this, &ACesiumDISDemoManager::HandleRestartCaptureClicked))
+							]
+							+ SUniformGridPanel::Slot(1, 1)
+							[
+								MakeTacticalButton(TEXT("Clear Entities"), CesiumDISStyle::WarningRed,
+									FOnClicked::CreateUObject(this, &ACesiumDISDemoManager::HandleClearEntitiesClicked))
+							]
+							+ SUniformGridPanel::Slot(0, 2)
+							[
+								MakeTacticalButton(TEXT("Hide Options"), CesiumDISStyle::DimText,
+									FOnClicked::CreateUObject(this, &ACesiumDISDemoManager::HandleHideOptionsClicked))
+							]
 						]
 					]
 				]
@@ -764,6 +861,20 @@ FReply ACesiumDISDemoManager::HandleSelectNextEntityClicked()
 	}
 	SelectedEntityID = Keys[(CurrentIndex + 1) % Keys.Num()];
 	bHasSelectedEntity = true;
+
+	// Show detail panel and focus camera (consistent with double-click and M-key)
+	ShowSelectedEntityPanel();
+	if (ACesiumDISEntityActor* EntityActor = EntityActors.FindRef(SelectedEntityID))
+	{
+		if (APlayerController* PC = GetWorld() ? GetWorld()->GetFirstPlayerController() : nullptr)
+		{
+			if (CameraRig)
+			{
+				CameraRig->SetViewMode(PC, EntityActor, ECesiumDISEntityViewMode::Focus);
+			}
+		}
+	}
+
 	return FReply::Handled();
 }
 
@@ -782,9 +893,10 @@ FReply ACesiumDISDemoManager::HandleFreeViewClicked()
 
 FReply ACesiumDISDemoManager::HandleFocusSelectedEntityClicked()
 {
+	// Do NOT auto-select if nothing is selected; user must double-click first
 	if (!bHasSelectedEntity)
 	{
-		HandleSelectNextEntityClicked();
+		return FReply::Handled();
 	}
 
 	if (ACesiumDISEntityActor* EntityActor = EntityActors.FindRef(SelectedEntityID))
@@ -1016,16 +1128,22 @@ void ACesiumDISDemoManager::CreateStatusPanel()
 		.VAlign(VAlign_Top)
 		.Padding(FMargin(1.0f, 1.0f, 0.0f, 0.0f))
 			[
-				SNew(SCesiumDISInputBlocker)
-				.BackgroundColor(FLinearColor(0.0f, 0.0f, 0.0f, 0.4f))
+				SNew(SBorder)
+				.BorderImage(FCoreStyle::Get().GetBrush("WhiteBrush"))
+				.BorderBackgroundColor(CesiumDISStyle::PanelBorder)
+				.Padding(1.0f)
 				[
-					SNew(SBox)
-					.Padding(20.0f, 8.0f, 20.0f, 8.0f)
+					SNew(SCesiumDISInputBlocker)
+					.BackgroundColor(CesiumDISStyle::PanelDark)
 					[
-						SNew(STextBlock)
-						.Text_Lambda(MakeStatusText)
-						.ColorAndOpacity(FSlateColor(FLinearColor(1.0f, 1.0f, 1.0f, 1.0f)))
-						.Font(FCoreStyle::GetDefaultFontStyle("Bold", 13))
+						SNew(SBox)
+						.Padding(16.0f, 6.0f, 20.0f, 6.0f)
+						[
+							SNew(STextBlock)
+							.Text_Lambda(MakeStatusText)
+							.ColorAndOpacity(CesiumDISStyle::StatusText)
+							.Font(FCoreStyle::GetDefaultFontStyle("Mono", 12))
+						]
 					]
 				]
 			];
@@ -1072,53 +1190,68 @@ void ACesiumDISDemoManager::CreateEntitiesPanel()
 			SNew(SBox)
 			.WidthOverride(470.0f)
 			[
-				SNew(SCesiumDISInputBlocker)
-				.BackgroundColor(FLinearColor(0.025f, 0.027f, 0.024f, 1.0f))
-				.Padding(12.0f)
+				SNew(SBorder)
+				.BorderImage(FCoreStyle::Get().GetBrush("WhiteBrush"))
+				.BorderBackgroundColor(CesiumDISStyle::PanelBorder)
+				.Padding(1.0f)
 				[
-					SNew(SVerticalBox)
-					+ SVerticalBox::Slot().AutoHeight().Padding(0.0f, 0.0f, 0.0f, 8.0f)
+					SNew(SCesiumDISInputBlocker)
+					.BackgroundColor(CesiumDISStyle::PanelDark)
+					.Padding(12.0f)
 					[
-						SNew(STextBlock)
-						.Text(FText::FromString(TEXT("DIS 实体列表")))
-						.ColorAndOpacity(FSlateColor(FLinearColor(0.84f, 0.88f, 0.82f, 1.0f)))
-						.Font(FCoreStyle::GetDefaultFontStyle("Bold", 15))
-					]
-					+ SVerticalBox::Slot().FillHeight(1.0f).MaxHeight(300.0f)
-					[
-						SAssignNew(EntityListViewWidget, SListView<TSharedPtr<FEntityListItemData>>)
-						.ListItemsSource(&EntityListItems)
-						.OnGenerateRow(SListView<TSharedPtr<FEntityListItemData>>::FOnGenerateRow::CreateLambda(
-							[this](TSharedPtr<FEntityListItemData> Item, const TSharedRef<STableViewBase>& OwnerTable) -> TSharedRef<ITableRow>
-							{
-								return HandleGenerateEntityListRow(Item, OwnerTable);
-							}))
-						.OnSelectionChanged(SListView<TSharedPtr<FEntityListItemData>>::FOnSelectionChanged::CreateLambda(
-							[this](TSharedPtr<FEntityListItemData> NewSelection, ESelectInfo::Type SelectInfo)
-							{
-								HandleEntityListSelectionChanged(NewSelection, SelectInfo);
-							}))
-						.SelectionMode(ESelectionMode::Single)
-						.IsEnabled(true)
-					]
-					+ SVerticalBox::Slot().AutoHeight().Padding(0.0f, 10.0f, 0.0f, 0.0f)
-					[
-						SNew(SUniformGridPanel).SlotPadding(4.0f)
-						+ SUniformGridPanel::Slot(0, 0)
+						SNew(SVerticalBox)
+						+ SVerticalBox::Slot().AutoHeight().Padding(0.0f, 0.0f, 0.0f, 8.0f)
 						[
-							SNew(SButton).Text(FText::FromString(TEXT("选择下一个 (M)"))).OnClicked_UObject(this, &ACesiumDISDemoManager::HandleSelectNextEntityClicked)
+							SNew(STextBlock)
+							.Text(FText::FromString(TEXT("DIS 实体列表")))
+							.ColorAndOpacity(CesiumDISStyle::TacticalGreen)
+							.Font(FCoreStyle::GetDefaultFontStyle("Bold", 15))
 						]
-						+ SUniformGridPanel::Slot(1, 0)
+						+ SVerticalBox::Slot().FillHeight(1.0f).MaxHeight(300.0f)
 						[
-							SNew(SButton).Text(FText::FromString(TEXT("聚焦单位 (F)"))).OnClicked_UObject(this, &ACesiumDISDemoManager::HandleFocusSelectedEntityClicked)
+							SAssignNew(EntityListViewWidget, SListView<TSharedPtr<FEntityListItemData>>)
+							.ListItemsSource(&EntityListItems)
+							.OnGenerateRow(SListView<TSharedPtr<FEntityListItemData>>::FOnGenerateRow::CreateLambda(
+								[this](TSharedPtr<FEntityListItemData> Item, const TSharedRef<STableViewBase>& OwnerTable) -> TSharedRef<ITableRow>
+								{
+									return HandleGenerateEntityListRow(Item, OwnerTable);
+								}))
+							.OnSelectionChanged(SListView<TSharedPtr<FEntityListItemData>>::FOnSelectionChanged::CreateLambda(
+								[this](TSharedPtr<FEntityListItemData> NewSelection, ESelectInfo::Type SelectInfo)
+								{
+									HandleEntityListSelectionChanged(NewSelection, SelectInfo);
+								}))
+							.OnMouseButtonDoubleClick(SListView<TSharedPtr<FEntityListItemData>>::FOnMouseButtonDoubleClick::CreateLambda(
+								[this](TSharedPtr<FEntityListItemData> Item)
+								{
+									HandleEntityListDoubleClicked(Item);
+								}))
+							.SelectionMode(ESelectionMode::Single)
+							.IsEnabled(true)
 						]
-						+ SUniformGridPanel::Slot(0, 1)
+						+ SVerticalBox::Slot().AutoHeight().Padding(0.0f, 10.0f, 0.0f, 0.0f)
 						[
-							SNew(SButton).Text(FText::FromString(TEXT("自由视角 (N)"))).OnClicked_UObject(this, &ACesiumDISDemoManager::HandleFreeViewClicked)
-						]
-						+ SUniformGridPanel::Slot(1, 1)
-						[
-							SNew(SButton).Text(FText::FromString(TEXT("取消选中"))).OnClicked_UObject(this, &ACesiumDISDemoManager::HandleDeselectEntityClicked)
+							SNew(SUniformGridPanel).SlotPadding(4.0f)
+							+ SUniformGridPanel::Slot(0, 0)
+							[
+								MakeTacticalButton(TEXT("选择下一个 (M)"), CesiumDISStyle::TacticalGreen,
+									FOnClicked::CreateUObject(this, &ACesiumDISDemoManager::HandleSelectNextEntityClicked))
+							]
+							+ SUniformGridPanel::Slot(1, 0)
+							[
+								MakeTacticalButton(TEXT("聚焦单位 (F)"), CesiumDISStyle::Amber,
+									FOnClicked::CreateUObject(this, &ACesiumDISDemoManager::HandleFocusSelectedEntityClicked))
+							]
+							+ SUniformGridPanel::Slot(0, 1)
+							[
+								MakeTacticalButton(TEXT("自由视角 (N)"), CesiumDISStyle::DimText,
+									FOnClicked::CreateUObject(this, &ACesiumDISDemoManager::HandleFreeViewClicked))
+							]
+							+ SUniformGridPanel::Slot(1, 1)
+							[
+								MakeTacticalButton(TEXT("取消选中"), CesiumDISStyle::WarningRed,
+									FOnClicked::CreateUObject(this, &ACesiumDISDemoManager::HandleDeselectEntityClicked))
+							]
 						]
 					]
 				]
@@ -1232,8 +1365,8 @@ FCesiumDISEntityHudData ACesiumDISDemoManager::GetSelectedEntityHudData() const
 		}
 	}
 
-	const TArray<FCesiumDISEntityHudData> Entities = GetEntityHudData();
-	return Entities.Num() > 0 ? Entities[0] : FCesiumDISEntityHudData();
+	// Return empty data when nothing is selected (do NOT auto-select first entity)
+	return FCesiumDISEntityHudData();
 }
 
 FString ACesiumDISDemoManager::ResolveMappedClassName(const FEntityType& EntityType) const
@@ -1270,37 +1403,12 @@ FString ACesiumDISDemoManager::ResolveMappedClassName(const FEntityType& EntityT
 	return TEXT("未映射");
 }
 
-FText ACesiumDISDemoManager::MakeSelectedEntityPanelText() const
-{
-	if (EntityActors.Num() == 0)
-	{
-		return FText::FromString(TEXT("暂无选中单位\n接收数据后将在此显示经纬高、速度、DIS ID、阵营、航向等详情。"));
-	}
-
-	const FCesiumDISEntityHudData Data = GetSelectedEntityHudData();
-	return FText::FromString(FString::Printf(
-		TEXT("单位: %s\n相机: %s\n映射资源: %s\nDIS 实体 ID: %s\n阵营 Force ID: %s\n实体类型: %s\n速度: %.1f m/s\n航向/俯仰/横滚: %.1f / %.1f / %.1f deg\n经纬高: %s\nECEF: %s\n最后 PDU: %.2fs 前"),
-		*Data.Marking,
-		CameraRig ? *CesiumDISEntityViewModeToText(CameraRig->GetViewMode()) : TEXT("自由视角"),
-		*Data.MappedClassName,
-		*Data.DisIdText,
-		*Data.ForceText,
-		*Data.EntityTypeText,
-		Data.SpeedMetersPerSecond,
-		Data.HeadingDegrees,
-		Data.PitchDegrees,
-		Data.RollDegrees,
-		*Data.LlaSummaryText,
-		*Data.EcefSummaryText,
-		Data.SecondsSinceUpdate));
-}
-
 TSharedRef<ITableRow> ACesiumDISDemoManager::HandleGenerateEntityListRow(
 	TSharedPtr<FEntityListItemData> Item,
 	const TSharedRef<STableViewBase>& OwnerTable)
 {
 	return SNew(STableRow<TSharedPtr<FEntityListItemData>>, OwnerTable)
-		.Style(FAppStyle::Get(), "TableView.TableRow")
+		.Style(FAppStyle::Get(), "TableView.Row")
 		[
 			SNew(SBorder)
 			.BorderImage_Lambda([Item]()
@@ -1312,37 +1420,68 @@ TSharedRef<ITableRow> ACesiumDISDemoManager::HandleGenerateEntityListRow(
 			.BorderBackgroundColor_Lambda([Item]()
 			{
 				return Item->bIsSelected
-					? FLinearColor(0.8f, 0.6f, 0.1f, 0.3f)
+					? FLinearColor(0.85f, 0.65f, 0.20f, 0.15f)
 					: FLinearColor::Transparent;
 			})
-			.Padding(FMargin(4.0f, 2.0f))
+			.Padding(FMargin(0.0f, 1.0f))
 			[
-				SNew(STextBlock)
-				.Text_Lambda([Item]()
-				{
-					return FText::FromString(FString::Printf(
-						TEXT("%s %-14s %-10s %6.1f m/s %-8s %.2fs %s"),
-						Item->bIsSelected ? TEXT(">") : TEXT(" "),
-						*Item->Marking.Left(14),
-						*Item->DisIdText,
-						Item->SpeedMps,
-						*Item->MovementModeText,
-						Item->SecondsSinceUpdate,
-						*Item->MappedClassName));
-				})
-				.ColorAndOpacity_Lambda([Item]()
-				{
-					return Item->bIsSelected
-						? FSlateColor(FLinearColor(1.0f, 0.85f, 0.4f, 1.0f))
-						: FSlateColor(FLinearColor(0.73f, 0.78f, 0.69f, 1.0f));
-				})
-				.Font(FCoreStyle::GetDefaultFontStyle("Mono", 12))
+				SNew(SHorizontalBox)
+				+ SHorizontalBox::Slot().AutoWidth()
+				[
+					SNew(SBox).WidthOverride(4.0f)
+					[
+						SNew(SBorder)
+						.BorderImage(FCoreStyle::Get().GetBrush("WhiteBrush"))
+						.BorderBackgroundColor(CesiumDISStyle::GetForceColor(Item->ForceIDRaw))
+					]
+				]
+				+ SHorizontalBox::Slot().FillWidth(1.0f)
+				.Padding(FMargin(6.0f, 2.0f, 4.0f, 2.0f))
+				[
+					SNew(SVerticalBox)
+					+ SVerticalBox::Slot().AutoHeight()
+					[
+						SNew(STextBlock)
+						.Text_Lambda([Item]()
+						{
+							return FText::FromString(FString::Printf(
+								TEXT("%s %-16s %-12s %7.1f m/s  %-8s  %5.1fs"),
+								Item->bIsSelected ? TEXT(">") : TEXT(" "),
+								*Item->Marking.Left(16),
+								*Item->DisIdText,
+								Item->SpeedMps,
+								*Item->MovementModeText,
+								Item->SecondsSinceUpdate));
+						})
+						.ColorAndOpacity_Lambda([Item]()
+						{
+							return Item->bIsSelected
+								? FSlateColor(CesiumDISStyle::Amber)
+								: FSlateColor(CesiumDISStyle::GetForceTextColor(Item->ForceIDRaw));
+						})
+						.Font(FCoreStyle::GetDefaultFontStyle("Mono", 12))
+					]
+					+ SVerticalBox::Slot().AutoHeight()
+					[
+						SNew(STextBlock)
+						.Text_Lambda([Item]()
+						{
+							return FText::FromString(FString::Printf(
+								TEXT("  %s  |  %s"),
+								*Item->MappedClassName,
+								*Item->EntityTypeText));
+						})
+						.ColorAndOpacity(CesiumDISStyle::DimText)
+						.Font(FCoreStyle::GetDefaultFontStyle("Mono", 10))
+					]
+				]
 			]
 		];
 }
 
 void ACesiumDISDemoManager::HandleEntityListSelectionChanged(TSharedPtr<FEntityListItemData> NewSelection, ESelectInfo::Type SelectInfo)
 {
+	// Single-click only updates visual highlight; actual selection happens on double-click
 	if (!NewSelection.IsValid())
 	{
 		return;
@@ -1353,9 +1492,43 @@ void ACesiumDISDemoManager::HandleEntityListSelectionChanged(TSharedPtr<FEntityL
 		return;
 	}
 
-	SelectedEntityID = NewSelection->EntityID;
+	// Update visual highlight only, do NOT set bHasSelectedEntity
+	for (auto& Item : EntityListItems)
+	{
+		Item->bIsSelected = Item.IsValid() && Item->EntityID == NewSelection->EntityID;
+	}
+}
+
+void ACesiumDISDemoManager::HandleEntityListDoubleClicked(TSharedPtr<FEntityListItemData> Item)
+{
+	if (!Item.IsValid())
+	{
+		return;
+	}
+
+	SelectedEntityID = Item->EntityID;
 	bHasSelectedEntity = true;
+
+	// Update highlight for all items
+	for (auto& ListItem : EntityListItems)
+	{
+		ListItem->bIsSelected = ListItem->EntityID == Item->EntityID;
+	}
+
 	ShowSelectedEntityPanel();
+
+	// Focus camera on the double-clicked entity
+	if (ACesiumDISEntityActor* EntityActor = EntityActors.FindRef(SelectedEntityID))
+	{
+		if (APlayerController* PC = GetWorld() ? GetWorld()->GetFirstPlayerController() : nullptr)
+		{
+			if (CameraRig)
+			{
+				CameraRig->SetViewMode(PC, EntityActor, ECesiumDISEntityViewMode::Focus);
+			}
+		}
+		EnableUiInputMode();
+	}
 }
 
 void ACesiumDISDemoManager::RefreshEntityListItems()
@@ -1398,6 +1571,9 @@ void ACesiumDISDemoManager::RefreshEntityListItems()
 					Item->MovementModeText = Data.MovementModeText;
 					Item->SecondsSinceUpdate = Data.SecondsSinceUpdate;
 					Item->MappedClassName = Data.MappedClassName;
+					Item->ForceIDRaw = static_cast<uint8>(LastEntityStatePdus.FindRef(Pair.Key).ForceID);
+					Item->ForceText = Data.ForceText;
+					Item->EntityTypeText = Data.EntityTypeText;
 					Item->bIsSelected = bHasSelectedEntity && Pair.Key == SelectedEntityID;
 					break;
 				}
@@ -1426,6 +1602,9 @@ void ACesiumDISDemoManager::RefreshEntityListItems()
 		Item->MovementModeText = Data.MovementModeText;
 		Item->SecondsSinceUpdate = Data.SecondsSinceUpdate;
 		Item->MappedClassName = Data.MappedClassName;
+		Item->ForceIDRaw = static_cast<uint8>(LastEntityStatePdus.FindRef(Pair.Key).ForceID);
+		Item->ForceText = Data.ForceText;
+		Item->EntityTypeText = Data.EntityTypeText;
 		Item->bIsSelected = bHasSelectedEntity && Pair.Key == SelectedEntityID;
 		EntityListItems.Add(Item);
 	}
@@ -1453,6 +1632,8 @@ void ACesiumDISDemoManager::ShowSelectedEntityPanel()
 {
 	if (SelectedEntityPanelWidget.IsValid() || !GetWorld()) return;
 
+	TWeakObjectPtr<ACesiumDISDemoManager> WeakThis(this);
+
 	SelectedEntityPanelWidget = SNew(SOverlay)
 		+ SOverlay::Slot()
 		.HAlign(HAlign_Left)
@@ -1462,24 +1643,208 @@ void ACesiumDISDemoManager::ShowSelectedEntityPanel()
 			SNew(SBox)
 			.WidthOverride(560.0f)
 			[
-				SNew(SCesiumDISInputBlocker)
-				.BackgroundColor(FLinearColor(0.025f, 0.027f, 0.024f, 1.0f))
-				.Padding(12.0f)
+				SNew(SBorder)
+				.BorderImage(FCoreStyle::Get().GetBrush("WhiteBrush"))
+				.BorderBackgroundColor(CesiumDISStyle::PanelBorder)
+				.Padding(1.0f)
 				[
-					SNew(SVerticalBox)
-					+ SVerticalBox::Slot().AutoHeight().Padding(0.0f, 0.0f, 0.0f, 8.0f)
+					SNew(SCesiumDISInputBlocker)
+					.BackgroundColor(CesiumDISStyle::PanelDark)
+					.Padding(12.0f)
 					[
-						SNew(STextBlock)
-						.Text(FText::FromString(TEXT("选中单位详情")))
-						.ColorAndOpacity(FSlateColor(FLinearColor(0.84f, 0.88f, 0.82f, 1.0f)))
-						.Font(FCoreStyle::GetDefaultFontStyle("Bold", 15))
-					]
-					+ SVerticalBox::Slot().AutoHeight()
-					[
-						SNew(STextBlock)
-						.Text_UObject(this, &ACesiumDISDemoManager::MakeSelectedEntityPanelText)
-						.ColorAndOpacity(FSlateColor(FLinearColor(0.73f, 0.78f, 0.69f, 1.0f)))
-						.Font(FCoreStyle::GetDefaultFontStyle("Mono", 12))
+						SNew(SVerticalBox)
+						+ SVerticalBox::Slot().AutoHeight().Padding(0.0f, 0.0f, 0.0f, 6.0f)
+						[
+							SNew(SHorizontalBox)
+							+ SHorizontalBox::Slot().AutoWidth()
+							[
+								SNew(SBox).WidthOverride(4.0f)
+								[
+									SNew(SBorder)
+									.BorderImage(FCoreStyle::Get().GetBrush("WhiteBrush"))
+									.BorderBackgroundColor_Lambda([WeakThis]()
+									{
+										if (!WeakThis.IsValid()) return CesiumDISStyle::ForceUnknown;
+										const FCesiumDISEntityHudData D = WeakThis->GetSelectedEntityHudData();
+										return CesiumDISStyle::GetForceColor(static_cast<uint8>(WeakThis->LastEntityStatePdus.FindRef(WeakThis->SelectedEntityID).ForceID));
+									})
+								]
+							]
+							+ SHorizontalBox::Slot().FillWidth(1.0f).Padding(8.0f, 0.0f, 0.0f, 0.0f)
+							[
+								SNew(STextBlock)
+								.Text(FText::FromString(TEXT("选中单位详情")))
+								.ColorAndOpacity(CesiumDISStyle::TacticalGreen)
+								.Font(FCoreStyle::GetDefaultFontStyle("Bold", 14))
+							]
+						]
+						+ SVerticalBox::Slot().AutoHeight().Padding(0.0f, 0.0f, 0.0f, 6.0f)
+						[
+							SNew(SHorizontalBox)
+							+ SHorizontalBox::Slot().AutoWidth()
+							[
+								SNew(STextBlock)
+								.Text_Lambda([WeakThis]()
+								{
+									if (!WeakThis.IsValid()) return FText::FromString(TEXT(""));
+									return FText::FromString(WeakThis->GetSelectedEntityHudData().ForceText);
+								})
+								.ColorAndOpacity_Lambda([WeakThis]()
+								{
+									if (!WeakThis.IsValid()) return CesiumDISStyle::ForceUnknown;
+									const uint8 FID = static_cast<uint8>(WeakThis->LastEntityStatePdus.FindRef(WeakThis->SelectedEntityID).ForceID);
+									return CesiumDISStyle::GetForceColor(FID);
+								})
+								.Font(FCoreStyle::GetDefaultFontStyle("Bold", 13))
+							]
+							+ SHorizontalBox::Slot().FillWidth(1.0f).Padding(12.0f, 0.0f, 0.0f, 0.0f)
+							[
+								SNew(STextBlock)
+								.Text_Lambda([WeakThis]()
+								{
+									if (!WeakThis.IsValid()) return FText::FromString(TEXT(""));
+									return FText::FromString(WeakThis->GetSelectedEntityHudData().Marking);
+								})
+								.ColorAndOpacity(FLinearColor::White)
+								.Font(FCoreStyle::GetDefaultFontStyle("Mono", 13))
+							]
+						]
+						+ SVerticalBox::Slot().AutoHeight().Padding(0.0f, 0.0f, 0.0f, 8.0f)
+						[
+							SNew(SBorder)
+							.BorderImage(FCoreStyle::Get().GetBrush("WhiteBrush"))
+							.BorderBackgroundColor(FLinearColor(0.1f, 0.16f, 0.12f, 0.8f))
+							.Padding(0.0f)
+							[
+								SNew(SBox).HeightOverride(1.0f)
+							]
+						]
+						+ SVerticalBox::Slot().AutoHeight()
+						[
+							MakeDetailRow(TEXT("相机模式"),
+								FText::FromString(CameraRig ? CesiumDISEntityViewModeToText(CameraRig->GetViewMode()) : TEXT("自由视角")))
+						]
+						+ SVerticalBox::Slot().AutoHeight()
+						[
+							SNew(SHorizontalBox)
+							+ SHorizontalBox::Slot().AutoWidth().Padding(0, 2, 12, 2)
+							[
+								SNew(SBox).WidthOverride(110.0f)
+								[
+									SNew(STextBlock).Text(FText::FromString(TEXT("DIS ID")))
+									.ColorAndOpacity(CesiumDISStyle::DimText)
+									.Font(FCoreStyle::GetDefaultFontStyle("Mono", 11))
+								]
+							]
+							+ SHorizontalBox::Slot().FillWidth(1.0f)
+							[
+								SNew(STextBlock)
+								.Text_Lambda([WeakThis]()
+								{
+									if (!WeakThis.IsValid()) return FText::GetEmpty();
+									return FText::FromString(WeakThis->GetSelectedEntityHudData().DisIdText);
+								})
+								.ColorAndOpacity(CesiumDISStyle::TacticalGreen)
+								.Font(FCoreStyle::GetDefaultFontStyle("Mono", 12))
+							]
+						]
+						+ SVerticalBox::Slot().AutoHeight()
+						[
+							SNew(SHorizontalBox)
+							+ SHorizontalBox::Slot().AutoWidth().Padding(0, 2, 12, 2)
+							[
+								SNew(SBox).WidthOverride(110.0f)
+								[
+									SNew(STextBlock).Text(FText::FromString(TEXT("阵营")))
+									.ColorAndOpacity(CesiumDISStyle::DimText)
+									.Font(FCoreStyle::GetDefaultFontStyle("Mono", 11))
+								]
+							]
+							+ SHorizontalBox::Slot().FillWidth(1.0f)
+							[
+								SNew(STextBlock)
+								.Text_Lambda([WeakThis]()
+								{
+									if (!WeakThis.IsValid()) return FText::GetEmpty();
+									const auto& Pdus = WeakThis->LastEntityStatePdus;
+									const auto* Pdu = Pdus.Find(WeakThis->SelectedEntityID);
+									const uint8 FID = Pdu ? static_cast<uint8>(Pdu->ForceID) : 0;
+									return FText::FromString(FString::Printf(TEXT("%s (ForceID=%d)"), *CesiumDISStyle::GetForceText(FID), FID));
+								})
+								.ColorAndOpacity_Lambda([WeakThis]()
+								{
+									if (!WeakThis.IsValid()) return CesiumDISStyle::ForceUnknown;
+									const auto& Pdus = WeakThis->LastEntityStatePdus;
+									const auto* Pdu = Pdus.Find(WeakThis->SelectedEntityID);
+									const uint8 FID = Pdu ? static_cast<uint8>(Pdu->ForceID) : 0;
+									return CesiumDISStyle::GetForceColor(FID);
+								})
+								.Font(FCoreStyle::GetDefaultFontStyle("Mono", 12))
+							]
+						]
+						+ SVerticalBox::Slot().AutoHeight()
+						[
+							MakeDetailRow_Lambda(WeakThis, TEXT("实体类型"),
+								[](ACesiumDISDemoManager* M) { return FText::FromString(M->GetSelectedEntityHudData().EntityTypeText); })
+						]
+						+ SVerticalBox::Slot().AutoHeight()
+						[
+							MakeDetailRow_Lambda(WeakThis, TEXT("映射资源"),
+								[](ACesiumDISDemoManager* M) { return FText::FromString(M->GetSelectedEntityHudData().MappedClassName); })
+						]
+						+ SVerticalBox::Slot().AutoHeight()
+						[
+							MakeDetailRow_Lambda(WeakThis, TEXT("速度"),
+								[](ACesiumDISDemoManager* M) { return FText::FromString(FString::Printf(TEXT("%.1f m/s"), M->GetSelectedEntityHudData().SpeedMetersPerSecond)); })
+						]
+						+ SVerticalBox::Slot().AutoHeight()
+						[
+							MakeDetailRow_Lambda(WeakThis, TEXT("航向/俯仰/横滚"),
+								[](ACesiumDISDemoManager* M) {
+									const auto D = M->GetSelectedEntityHudData();
+									return FText::FromString(FString::Printf(TEXT("%.1f / %.1f / %.1f deg"), D.HeadingDegrees, D.PitchDegrees, D.RollDegrees));
+								})
+						]
+						+ SVerticalBox::Slot().AutoHeight()
+						[
+							MakeDetailRow_Lambda(WeakThis, TEXT("经纬高"),
+								[](ACesiumDISDemoManager* M) { return FText::FromString(M->GetSelectedEntityHudData().LlaSummaryText); })
+						]
+						+ SVerticalBox::Slot().AutoHeight()
+						[
+							MakeDetailRow_Lambda(WeakThis, TEXT("ECEF"),
+								[](ACesiumDISDemoManager* M) { return FText::FromString(M->GetSelectedEntityHudData().EcefSummaryText); })
+						]
+						+ SVerticalBox::Slot().AutoHeight()
+						[
+							SNew(SHorizontalBox)
+							+ SHorizontalBox::Slot().AutoWidth().Padding(0, 2, 12, 2)
+							[
+								SNew(SBox).WidthOverride(110.0f)
+								[
+									SNew(STextBlock).Text(FText::FromString(TEXT("最后PDU")))
+									.ColorAndOpacity(CesiumDISStyle::DimText)
+									.Font(FCoreStyle::GetDefaultFontStyle("Mono", 11))
+								]
+							]
+							+ SHorizontalBox::Slot().FillWidth(1.0f)
+							[
+								SNew(STextBlock)
+								.Text_Lambda([WeakThis]()
+								{
+									if (!WeakThis.IsValid()) return FText::GetEmpty();
+									return FText::FromString(FString::Printf(TEXT("%.2fs 前"), WeakThis->GetSelectedEntityHudData().SecondsSinceUpdate));
+								})
+								.ColorAndOpacity_Lambda([WeakThis]()
+								{
+									if (!WeakThis.IsValid()) return CesiumDISStyle::TacticalGreen;
+									return WeakThis->GetSelectedEntityHudData().SecondsSinceUpdate > 5.0f
+										? CesiumDISStyle::WarningRed
+										: CesiumDISStyle::TacticalGreen;
+								})
+								.Font(FCoreStyle::GetDefaultFontStyle("Mono", 12))
+							]
+						]
 					]
 				]
 			]

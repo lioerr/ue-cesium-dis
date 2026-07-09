@@ -1,6 +1,6 @@
 #if WITH_DEV_AUTOMATION_TESTS
 
-#include "DIS/CesiumDISEntityCatalog.h"
+#include "CesiumDISEntityCatalog.h"
 #include "Misc/AutomationTest.h"
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCesiumDISEntityCatalogDefaultsTest, "cesium_dis.DIS.EntityCatalog.DefaultMappings", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)

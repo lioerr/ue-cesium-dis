@@ -7,7 +7,8 @@
 #include "Camera/CameraComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Components/SkeletalMeshComponent.h"
-#include "Components/TextRenderComponent.h"
+#include "CesiumDISEntityLabelWidget.h"
+#include "Components/WidgetComponent.h"
 #include "Engine/StaticMesh.h"
 #include "GameFramework/SpringArmComponent.h"
 #include "UObject/ConstructorHelpers.h"
@@ -33,16 +34,13 @@ ACesiumDISEntityActor::ACesiumDISEntityActor()
 	SkeletalMesh->SetupAttachment(Root);
 	SkeletalMesh->SetVisibility(false);
 
-	Label = CreateDefaultSubobject<UTextRenderComponent>(TEXT("Label"));
-	Label->SetupAttachment(Root);
-	Label->SetHorizontalAlignment(EHTA_Center);
-	Label->SetWorldSize(90.0f);
-	Label->SetVerticalAlignment(EVRTA_TextCenter);
-	Label->SetVisibility(false);
-	Label->SetCastShadow(false);
-	// Billboard effect: rotate label to face the camera every tick
-	// Note: UTextRenderComponent doesn't have SetTicksPerSpace, bTickWhenOffscreen, or SetActorRelativeRotation
-	// These properties are set by default appropriately
+	LabelWidgetComponent = CreateDefaultSubobject<UWidgetComponent>(TEXT("LabelWidget"));
+	LabelWidgetComponent->SetupAttachment(Root);
+	LabelWidgetComponent->SetWidgetSpace(EWidgetSpace::Screen);
+	LabelWidgetComponent->SetDrawSize(FVector2D(80.0f, 20.0f)); // initial; updated dynamically in UpdateLabel
+	LabelWidgetComponent->SetVisibility(false);
+	LabelWidgetComponent->SetCastShadow(false);
+	LabelWidgetComponent->SetWidgetClass(UCesiumDISEntityLabelWidget::StaticClass());
 
 	GlobeAnchor = CreateDefaultSubobject<UCesiumGlobeAnchorComponent>(TEXT("CesiumGlobeAnchor"));
 	GlobeAnchor->SetAdjustOrientationForGlobeWhenMoving(true);
@@ -182,10 +180,10 @@ void ACesiumDISEntityActor::ApplyCameraViewMode(ECesiumDISEntityViewMode ViewMod
 	CurrentCameraViewMode = ViewMode;
 
 	// In Focus mode, hide the focused entity's label
-	if (Label)
+	if (LabelWidgetComponent)
 	{
 		const bool bShouldShow = bShowLabels && ViewMode != ECesiumDISEntityViewMode::Focus;
-		Label->SetVisibility(bShouldShow);
+		LabelWidgetComponent->SetVisibility(bShouldShow);
 	}
 
 	if (!CameraBoom)
@@ -213,10 +211,10 @@ void ACesiumDISEntityActor::SetVisualizationOptions(bool bInShowLabels, bool bIn
 {
 	bShowTrails = bInShowTrails;
 	bShowLabels = bInShowLabels;
-	if (Label)
+	if (LabelWidgetComponent)
 	{
 		const bool bShouldShow = bShowLabels && CurrentCameraViewMode != ECesiumDISEntityViewMode::Focus;
-		Label->SetVisibility(bShouldShow);
+		LabelWidgetComponent->SetVisibility(bShouldShow);
 	}
 
 	if (TrailComponent)
@@ -307,9 +305,9 @@ void ACesiumDISEntityActor::ApplyVisualProfile()
 		SkeletalMesh->SetRelativeRotation(FRotator(0.0f, VisualProfile.MeshYawOffsetDegrees, 0.0f));
 	}
 
-	if (Label)
+	if (LabelWidgetComponent)
 	{
-		Label->SetRelativeLocation(VisualProfile.LabelOffset);
+		LabelWidgetComponent->SetRelativeLocation(VisualProfile.LabelOffset);
 	}
 }
 
@@ -339,44 +337,47 @@ void ACesiumDISEntityActor::ApplyStateToCesium(const FEntityStatePDU& Pdu, bool 
 
 void ACesiumDISEntityActor::UpdateLabel()
 {
-	if (!Label)
+	if (!LabelWidgetComponent)
 	{
 		return;
 	}
 
-	// Billboard: rotate label to always face the camera + constant screen size
-	if (APlayerController* PC = GetWorld() ? GetWorld()->GetFirstPlayerController() : nullptr)
+	// Update text and force color on the widget
+	if (UCesiumDISEntityLabelWidget* LabelWidget = Cast<UCesiumDISEntityLabelWidget>(LabelWidgetComponent->GetUserWidgetObject()))
 	{
-		if (APlayerCameraManager* CameraManager = PC ? PC->PlayerCameraManager : nullptr)
+		const FString EntityName = Marking.IsEmpty()
+			? FString::Printf(TEXT("%d:%d:%d"), EntityID.Site, EntityID.Application, EntityID.Entity)
+			: Marking;
+		LabelWidget->SetLabelText(EntityName);
+		LabelWidget->SetForceID(static_cast<uint8>(ForceID));
+
+		// Auto-size: get desired size from text content, then apply distance-based scaling
+		FVector2D BaseSize = LabelWidget->GetDesiredLabelSize();
+
+		// Distance-based scale: keep label readable at range (like DCS)
+		if (APlayerController* PC = GetWorld() ? GetWorld()->GetFirstPlayerController() : nullptr)
 		{
-			const FVector CameraLocation = CameraManager->GetCameraLocation();
-			const FVector LabelWorldLocation = Label->GetComponentLocation();
-
-			// Constant screen size: scale world size proportionally to camera distance
-			const float Distance = FMath::Max(FVector::Distance(CameraLocation, LabelWorldLocation), 1.0f);
-			constexpr float ReferenceSize = 90.0f;
-			constexpr float ReferenceDistance = 5000.0f;
-			const float TargetWorldSize = ReferenceSize * (Distance / ReferenceDistance);
-			Label->SetWorldSize(TargetWorldSize);
-
-			// Billboard rotation: match camera rotation in actor-local space
-			const FRotator CameraRotation = CameraManager->GetCameraRotation();
-			const FQuat CameraQuaternion = CameraRotation.Quaternion();
-			const FQuat InverseActorQuat = GetActorTransform().Inverse().GetRotation();
-			// Add 180-degree yaw so the text face points toward the camera
-			// (TextRenderComponent renders text facing +X; camera looks along its forward,
-			//  so without the flip the text would face away from the camera and appear mirrored)
-			const FQuat FlipQuat(FRotator(0.0f, 180.0f, 0.0f));
-			const FQuat ResultQuat = InverseActorQuat * CameraQuaternion * FlipQuat;
-			Label->SetRelativeRotation(ResultQuat.Rotator());
+			if (APlayerCameraManager* CameraManager = PC ? PC->PlayerCameraManager : nullptr)
+			{
+				const float Distance = FMath::Max(
+					FVector::Distance(CameraManager->GetCameraLocation(),
+									  LabelWidgetComponent->GetComponentLocation()), 1.0f);
+				constexpr float ReferenceDistance = 5000.0f;
+				const float ScaleFactor = FMath::Clamp(Distance / ReferenceDistance, 0.5f, 3.0f);
+				LabelWidgetComponent->SetDrawSize(FVector2D(BaseSize.X * ScaleFactor, BaseSize.Y * ScaleFactor));
+			}
+			else
+			{
+				LabelWidgetComponent->SetDrawSize(BaseSize);
+			}
+		}
+		else
+		{
+			LabelWidgetComponent->SetDrawSize(BaseSize);
 		}
 	}
 
-	const FString EntityName = Marking.IsEmpty()
-		? FString::Printf(TEXT("%d:%d:%d"), EntityID.Site, EntityID.Application, EntityID.Entity)
-		: Marking;
-	Label->SetText(FText::FromString(EntityName));
-	Label->SetTextRenderColor(GetForceColor());
+	// EWidgetSpace::Screen handles billboard rotation automatically
 }
 
 FColor ACesiumDISEntityActor::GetForceColor() const
@@ -388,16 +389,9 @@ FColor ACesiumDISEntityActor::GetForceColor() const
 
 	switch (static_cast<uint8>(ForceID))
 	{
-	case 1:
-	case 4:
-		return FColor::Green;
-	case 2:
-	case 5:
-		return FColor::Red;
-	case 3:
-	case 6:
-		return FColor::Yellow;
-	default:
-		return FColor::White;
+	case 1: case 4:  return FColor(51, 115, 230);   // Blue (友方)
+	case 2: case 5:  return FColor(204, 51, 51);    // Red (敌方)
+	case 3: case 6:  return FColor(204, 191, 51);   // Yellow (中立)
+	default:         return FColor(191, 191, 191);  // White (未知)
 	}
 }

@@ -1,6 +1,6 @@
 #if WITH_DEV_AUTOMATION_TESTS
 
-#include "DIS/CesiumDISTrailComponent.h"
+#include "CesiumDISTrailComponent.h"
 #include "Misc/AutomationTest.h"
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCesiumDISTrailComponentHistoryTest, "cesium_dis.DIS.TrailComponent.HistoryCap", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)

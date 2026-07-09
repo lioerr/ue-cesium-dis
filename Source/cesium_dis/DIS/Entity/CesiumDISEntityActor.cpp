@@ -366,6 +366,12 @@ void ACesiumDISEntityActor::UpdateLabel()
 		return;
 	}
 
+	// Sync visibility every frame: fixes issue where labels don't appear on spawn
+	// because UWidgetComponent in Screen space may not pick up SetVisibility calls
+	// made during entity initialization before the widget is fully registered.
+	const bool bShouldShowLabel = bShowLabels && CurrentCameraViewMode != ECesiumDISEntityViewMode::Focus;
+	LabelWidgetComponent->SetVisibility(bShouldShowLabel);
+
 	// Update text and force color on the widget
 	if (UCesiumDISEntityLabelWidget* LabelWidget = Cast<UCesiumDISEntityLabelWidget>(LabelWidgetComponent->GetUserWidgetObject()))
 	{

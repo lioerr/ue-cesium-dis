@@ -1,8 +1,10 @@
 #include "CesiumDISEntityActor.h"
 
-#include "CesiumDISReceiveComponent.h"
 #include "CesiumDISStateConverter.h"
 #include "CesiumDISTrailComponent.h"
+#include "CesiumDISEntityVisualSettings.h"
+#include "CesiumDISSettings.h"
+#include "CesiumDISDemoManager.h"
 #include "CesiumGlobeAnchorComponent.h"
 #include "Camera/CameraComponent.h"
 #include "Components/StaticMeshComponent.h"
@@ -11,6 +13,7 @@
 #include "Components/WidgetComponent.h"
 #include "Engine/StaticMesh.h"
 #include "GameFramework/SpringArmComponent.h"
+#include "Kismet/GameplayStatics.h"
 #include "UObject/ConstructorHelpers.h"
 
 ACesiumDISEntityActor::ACesiumDISEntityActor()
@@ -37,9 +40,9 @@ ACesiumDISEntityActor::ACesiumDISEntityActor()
 	LabelWidgetComponent = CreateDefaultSubobject<UWidgetComponent>(TEXT("LabelWidget"));
 	LabelWidgetComponent->SetupAttachment(Root);
 	LabelWidgetComponent->SetWidgetSpace(EWidgetSpace::Screen);
-	LabelWidgetComponent->SetDrawAtDesiredSize(false); // manual size control in UpdateLabel
-	LabelWidgetComponent->SetDrawSize(FVector2D(100.0f, 20.0f)); // fallback size before widget initializes
-	LabelWidgetComponent->SetVisibility(true); // visible by default; hidden only in Focus mode
+	LabelWidgetComponent->SetDrawAtDesiredSize(false);
+	LabelWidgetComponent->SetDrawSize(FVector2D(100.0f, 20.0f));
+	LabelWidgetComponent->SetVisibility(true);
 	LabelWidgetComponent->SetCastShadow(false);
 	LabelWidgetComponent->SetWidgetClass(UCesiumDISEntityLabelWidget::StaticClass());
 
@@ -56,7 +59,16 @@ ACesiumDISEntityActor::ACesiumDISEntityActor()
 	FollowCamera = CreateDefaultSubobject<UCameraComponent>(TEXT("FollowCamera"));
 	FollowCamera->SetupAttachment(CameraBoom, USpringArmComponent::SocketName);
 
-	ReceiveComponent = CreateDefaultSubobject<UCesiumDISReceiveComponent>(TEXT("DISReceiveState"));
+	// === GRILL DISReceiveComponent ===
+	GrDISReceiveComponent = CreateDefaultSubobject<UDISReceiveComponent>(TEXT("GrDISReceive"));
+	GrDISReceiveComponent->PerformDeadReckoning = true;
+	GrDISReceiveComponent->PerformDeadReckoningSmoothing = true;
+	GrDISReceiveComponent->DeadReckoningSmoothingPeriodSeconds = 0.5f;
+	GrDISReceiveComponent->ApplyToOwner = false;
+	GrDISReceiveComponent->DISTimeoutSeconds = 30.0f;
+	GrDISReceiveComponent->DISCullingMode = EDISCullingMode::CullDeadReckoning;
+	GrDISReceiveComponent->DISCullingDistance = 5000000.0f; // UE units (cm), ~50km
+
 	TrailComponent = CreateDefaultSubobject<UCesiumDISTrailComponent>(TEXT("DISTrail"));
 
 	SelectionIndicator = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("SelectionIndicator"));
@@ -72,65 +84,49 @@ ACesiumDISEntityActor::ACesiumDISEntityActor()
 	SelectionIndicator->SetCastShadow(false);
 }
 
+void ACesiumDISEntityActor::BeginPlay()
+{
+	Super::BeginPlay();
+
+	if (GrDISReceiveComponent)
+	{
+		GrDISReceiveComponent->OnDeadReckoningUpdate.AddDynamic(this, &ACesiumDISEntityActor::HandleDeadReckoningUpdate);
+		GrDISReceiveComponent->OnReceivedEntityStatePDU.AddDynamic(this, &ACesiumDISEntityActor::HandleReceivedEntityState);
+		GrDISReceiveComponent->OnReceivedRemoveEntityPDU.AddDynamic(this, &ACesiumDISEntityActor::HandleReceivedRemoveEntity);
+	}
+}
+
+void ACesiumDISEntityActor::EndPlay(const EEndPlayReason::Type EndPlayReason)
+{
+	if (ACesiumDISDemoManager* Manager = ACesiumDISDemoManager::Get(this))
+	{
+		Manager->UnregisterEntity(EntityID);
+	}
+	Super::EndPlay(EndPlayReason);
+}
+
 void ACesiumDISEntityActor::Tick(float DeltaTime)
 {
 	Super::Tick(DeltaTime);
 
-	// Smooth camera orbit in Focus mode
 	UpdateFollowCameraTransform(DeltaTime);
-
-	// Billboard: update label orientation every frame to face camera
 	UpdateLabel();
 	TickEffects(DeltaTime);
-
-	if (!ReceiveComponent)
-	{
-		return;
-	}
-
-	FEntityStatePDU DeadReckonedPdu;
-	if (ReceiveComponent->ComputeStateForTick(DeltaTime, DeadReckonedPdu))
-	{
-		if (MovementMode == ECesiumDISMovementMode::DeadReckoningSmoothed)
-		{
-			// Smoothly interpolate the visual ECEF position towards the dead-reckoned
-			// position to eliminate stuttering when new PDUs arrive.
-			if (!bHasSmoothedLocation)
-			{
-				SmoothedEcefLocation = DeadReckonedPdu.EcefLocation;
-				bHasSmoothedLocation = true;
-			}
-			else
-			{
-				SmoothedEcefLocation = FMath::VInterpTo(
-					SmoothedEcefLocation,
-					DeadReckonedPdu.EcefLocation,
-					DeltaTime,
-					10.0f);
-			}
-
-			FEntityStatePDU SmoothedPdu = DeadReckonedPdu;
-			SmoothedPdu.EcefLocation = SmoothedEcefLocation;
-			ApplyStateToCesium(SmoothedPdu, false);
-		}
-		else
-		{
-			ApplyStateToCesium(DeadReckonedPdu, false);
-		}
-	}
+	// DeadReckoning is called by ADISGameManager::Tick on GrDISReceiveComponent.
+	// No custom DR or smoothing logic here.
 }
 
-void ACesiumDISEntityActor::InitializeFromEntityState(const FEntityStatePDU& Pdu, const FCesiumDISVisualProfile& InProfile, ECesiumDISMovementMode InMovementMode)
+void ACesiumDISEntityActor::InitializeFromEntityState(const FEntityStatePDU& Pdu)
 {
 	EntityID = Pdu.EntityID;
 	Marking = Pdu.Marking.TrimStartAndEnd();
 	ForceID = Pdu.ForceID;
-	VisualProfile = InProfile;
-	MovementMode = InMovementMode;
-	if (ReceiveComponent)
+
+	// Resolve visual profile internally
+	const UCesiumDISEntityVisualSettings* VisualSettings = GetDefault<UCesiumDISEntityVisualSettings>();
+	if (VisualSettings)
 	{
-		ReceiveComponent->SetMovementMode(MovementMode);
-		ReceiveComponent->SetMaxSingleUpdateMeters(MaxSingleUpdateMeters);
+		VisualSettings->ResolveVisualProfile(Pdu, VisualProfile);
 	}
 
 	ApplyVisualProfile();
@@ -145,48 +141,63 @@ void ACesiumDISEntityActor::InitializeFromEntityState(const FEntityStatePDU& Pdu
 		}
 	}
 
+	// Apply visualization options from settings
+	if (const UCesiumDISSettings* Settings = GetDefault<UCesiumDISSettings>())
+	{
+		SetVisualizationOptions(
+			Settings->Visualization.bShowLabels,
+			Settings->Visualization.bShowTrails,
+			Settings->Visualization.MaxTrailPointsPerEntity);
+	}
+
 	UpdateLabel();
-	HandleEntityStatePDU(Pdu);
+
+	// Register with DemoManager
+	if (ACesiumDISDemoManager* Manager = ACesiumDISDemoManager::Get(this))
+	{
+		Manager->RegisterEntity(EntityID, this);
+	}
 }
 
-void ACesiumDISEntityActor::HandleEntityStatePDU(const FEntityStatePDU& Pdu)
+void ACesiumDISEntityActor::HandleDeadReckoningUpdate(FEntityStatePDU DeadReckonedPdu)
 {
-	if (ReceiveComponent)
-	{
-		ReceiveComponent->SetEntityState(Pdu);
-	}
-
-	if (MovementMode == ECesiumDISMovementMode::RawPDU)
-	{
-		ApplyStateToCesium(Pdu, true);
-		return;
-	}
-
-	// For DeadReckoning / DeadReckoningSmoothed: update state but let Tick handle
-	// the visual position to avoid stuttering on PDU arrival.
-	// Reset the smoothed position so the next tick picks up the new state cleanly.
-	if (MovementMode == ECesiumDISMovementMode::DeadReckoning)
-	{
-		ApplyStateToCesium(Pdu, true);
-	}
-	// DeadReckoningSmoothed: do NOT apply immediately; Tick will interpolate.
+	ApplyStateToCesium(DeadReckonedPdu, false);
 }
 
-void ACesiumDISEntityActor::HandleEntityStateUpdatePDU(const FEntityStateUpdatePDU& Pdu)
+void ACesiumDISEntityActor::HandleReceivedEntityState(FEntityStatePDU Pdu)
 {
-	FEntityStatePDU Converted;
-	Converted = Pdu;
-	if (ReceiveComponent)
+	LastEntityStateWorldTime = GetWorld() ? GetWorld()->GetTimeSeconds() : 0.0f;
+
+	if (ACesiumDISDemoManager* Manager = ACesiumDISDemoManager::Get(this))
 	{
-		ReceiveComponent->SetEntityStateUpdate(Pdu);
+		Manager->NotifyPduReceived();
 	}
-	ApplyStateToCesium(Converted, true);
+
+	if (!bHasInitialized)
+	{
+		InitializeFromEntityState(Pdu);
+		bHasInitialized = true;
+	}
+	ApplyStateToCesium(Pdu, true);
 }
 
-FCesiumDISEntityHudData ACesiumDISEntityActor::GetHudData(float CurrentWorldTime, float LastUpdateWorldTime) const
+void ACesiumDISEntityActor::HandleReceivedRemoveEntity(FRemoveEntityPDU Pdu)
 {
-	const float SecondsSinceUpdate = LastUpdateWorldTime >= 0.0f ? FMath::Max(CurrentWorldTime - LastUpdateWorldTime, 0.0f) : -1.0f;
-	const FEntityStatePDU& HudPdu = ReceiveComponent ? ReceiveComponent->GetLastEntityState() : FEntityStatePDU();
+	Destroy();
+}
+
+const FEntityStatePDU& ACesiumDISEntityActor::GetMostRecentEntityStatePdu() const
+{
+	static FEntityStatePDU EmptyPdu;
+	return GrDISReceiveComponent ? GrDISReceiveComponent->MostRecentEntityStatePDU : EmptyPdu;
+}
+
+FCesiumDISEntityHudData ACesiumDISEntityActor::GetHudData(float CurrentWorldTime) const
+{
+	const float SecondsSinceUpdate = LastEntityStateWorldTime >= 0.0f
+		? FMath::Max(CurrentWorldTime - LastEntityStateWorldTime, 0.0f)
+		: -1.0f;
+	const FEntityStatePDU& HudPdu = GetMostRecentEntityStatePdu();
 	return FCesiumDISEntityHudData::FromEntityState(HudPdu, SecondsSinceUpdate, MovementMode);
 }
 
@@ -194,7 +205,6 @@ void ACesiumDISEntityActor::ApplyCameraViewMode(ECesiumDISEntityViewMode ViewMod
 {
 	CurrentCameraViewMode = ViewMode;
 
-	// In Focus mode, hide the focused entity's label
 	if (LabelWidgetComponent)
 	{
 		const bool bShouldShow = bShowLabels && ViewMode != ECesiumDISEntityViewMode::Focus;
@@ -209,8 +219,6 @@ void ACesiumDISEntityActor::ApplyCameraViewMode(ECesiumDISEntityViewMode ViewMod
 	switch (ViewMode)
 	{
 	case ECesiumDISEntityViewMode::Focus:
-	// Use world rotation: follow entity heading/pitch but not roll.
-	// (UpdateFollowCameraTransform will keep this updated every frame.)
 	{
 		const FRotator ActorRot = GetActorRotation();
 		const FRotator NoRollBase(ActorRot.Pitch, ActorRot.Yaw, 0.0f);
@@ -260,7 +268,6 @@ void ACesiumDISEntityActor::UpdateFollowCameraTransform(float DeltaTime)
 		return;
 	}
 
-	// Smooth interpolation toward target values using actual frame time
 	CameraOrbitYawDegrees = FMath::FInterpTo(CameraOrbitYawDegrees, TargetOrbitYawDegrees, DeltaTime, 12.0f);
 	CameraOrbitPitchDegrees = FMath::FInterpTo(CameraOrbitPitchDegrees, TargetOrbitPitchDegrees, DeltaTime, 12.0f);
 	CameraOrbitDistance = FMath::FInterpTo(CameraOrbitDistance, TargetCameraDistance, DeltaTime, 12.0f);
@@ -269,8 +276,6 @@ void ACesiumDISEntityActor::UpdateFollowCameraTransform(float DeltaTime)
 
 	if (CurrentCameraViewMode == ECesiumDISEntityViewMode::Focus)
 	{
-		// Use world rotation: follow entity heading and pitch, but NOT roll.
-		// This prevents the camera from tilting when the entity banks/rolls.
 		const FRotator ActorRot = GetActorRotation();
 		const FRotator NoRollBase(ActorRot.Pitch, ActorRot.Yaw, 0.0f);
 		const FRotator OrbitOffset(CameraOrbitPitchDegrees, CameraOrbitYawDegrees, 0.0f);
@@ -333,21 +338,28 @@ void ACesiumDISEntityActor::ApplyStateToCesium(const FEntityStatePDU& Pdu, bool 
 		return;
 	}
 
-	if (!bAllowJumpReset && ReceiveComponent && ReceiveComponent->ShouldRejectJump(Pdu.EcefLocation))
+	if (!bAllowJumpReset && ShouldRejectJump(Pdu.EcefLocation))
 	{
 		return;
 	}
 
 	GlobeAnchor->MoveToEarthCenteredEarthFixedPosition(Pdu.EcefLocation);
 	GlobeAnchor->SetEastSouthUpRotation(FCesiumDISStateConverter::MakeEastSouthUpRotation(Pdu));
-	if (ReceiveComponent)
-	{
-		ReceiveComponent->MarkAppliedEcef(Pdu.EcefLocation);
-	}
+	MarkAppliedEcef(Pdu.EcefLocation);
+
 	if (bShowTrails && TrailComponent)
 	{
 		TrailComponent->AppendEcefPoint(Pdu.EcefLocation);
 	}
+}
+
+bool ACesiumDISEntityActor::ShouldRejectJump(const FVector& NewEcefLocation) const
+{
+	if (!bHasAppliedState)
+	{
+		return false;
+	}
+	return FCesiumDISStateConverter::IsLargeJump(LastAppliedEcef, NewEcefLocation, MaxSingleUpdateMeters * 100.0f);
 }
 
 void ACesiumDISEntityActor::UpdateLabel()
@@ -357,40 +369,38 @@ void ACesiumDISEntityActor::UpdateLabel()
 		return;
 	}
 
-	// Sync visibility every frame
 	const bool bShouldShowLabel = bShowLabels && CurrentCameraViewMode != ECesiumDISEntityViewMode::Focus;
 	LabelWidgetComponent->SetVisibility(bShouldShowLabel);
 
-	// Update text, force color, and dynamic draw size on the widget
 	if (UCesiumDISEntityLabelWidget* LabelWidget = Cast<UCesiumDISEntityLabelWidget>(LabelWidgetComponent->GetUserWidgetObject()))
 	{
-		const FString EntityName = Marking.IsEmpty()
-			? FString::Printf(TEXT("%d:%d:%d"), EntityID.Site, EntityID.Application, EntityID.Entity)
-			: Marking;
+		// Read entity name and force from GRILL component
+		const FString EntityName = (GrDISReceiveComponent && !GrDISReceiveComponent->EntityMarking.IsEmpty())
+			? GrDISReceiveComponent->EntityMarking
+			: FString::Printf(TEXT("%d:%d:%d"), EntityID.Site, EntityID.Application, EntityID.Entity);
 		LabelWidget->SetLabelText(EntityName);
-		LabelWidget->SetForceID(static_cast<uint8>(ForceID));
 
-		// Update draw size to match text content (replaces SetDrawAtDesiredSize)
+		const uint8 ForceIdRaw = GrDISReceiveComponent
+			? static_cast<uint8>(GrDISReceiveComponent->EntityForceID)
+			: static_cast<uint8>(ForceID);
+		LabelWidget->SetForceID(ForceIdRaw);
+
 		const FVector2D DesiredSize = LabelWidget->GetDesiredLabelSize();
 		LabelWidgetComponent->SetDrawSize(DesiredSize);
 	}
 
-	// Distance-based render scale: keep label readable at range (like DCS)
-	// bDrawAtDesiredSize handles auto-sizing; RenderScale handles distance scaling
 	if (APlayerController* PC = GetWorld() ? GetWorld()->GetFirstPlayerController() : nullptr)
 	{
 		if (APlayerCameraManager* CameraManager = PC ? PC->PlayerCameraManager : nullptr)
 		{
 			const float Distance = FMath::Max(
 				FVector::Distance(CameraManager->GetCameraLocation(),
-									  LabelWidgetComponent->GetComponentLocation()), 1.0f);
+								  LabelWidgetComponent->GetComponentLocation()), 1.0f);
 			constexpr float ReferenceDistance = 5000.0f;
 			const float ScaleFactor = FMath::Clamp(Distance / ReferenceDistance, 0.5f, 3.0f);
 			LabelWidgetComponent->SetRelativeScale3D(FVector(ScaleFactor, ScaleFactor, ScaleFactor));
 		}
 	}
-
-	// EWidgetSpace::Screen handles billboard rotation automatically
 }
 
 void ACesiumDISEntityActor::SetSelected(bool bSelected)

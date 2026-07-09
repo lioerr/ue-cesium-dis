@@ -6,10 +6,11 @@
 #include "CesiumDISEntityHudData.h"
 #include "CesiumDISVisualProfile.h"
 #include "PDUMasterInclude.h"
+#include "DISInterface.h"
+#include "DISReceiveComponent.h"
 #include "CesiumDISEntityActor.generated.h"
 
 class UCesiumGlobeAnchorComponent;
-class UCesiumDISReceiveComponent;
 class UCesiumDISTrailComponent;
 class UCameraComponent;
 class USpringArmComponent;
@@ -19,17 +20,28 @@ class UWidgetComponent;
 class UCesiumDISEntityLabelWidget;
 
 UCLASS(BlueprintType)
-class CESIUM_DIS_API ACesiumDISEntityActor : public AActor
+class CESIUM_DIS_API ACesiumDISEntityActor : public AActor, public IDISInterface
 {
 	GENERATED_BODY()
 
 public:
 	ACesiumDISEntityActor();
+	virtual void BeginPlay() override;
+	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 	virtual void Tick(float DeltaTime) override;
 
-	virtual void InitializeFromEntityState(const FEntityStatePDU& Pdu, const FCesiumDISVisualProfile& InProfile, ECesiumDISMovementMode InMovementMode);
-	void HandleEntityStatePDU(const FEntityStatePDU& Pdu);
-	void HandleEntityStateUpdatePDU(const FEntityStateUpdatePDU& Pdu);
+	virtual void InitializeFromEntityState(const FEntityStatePDU& Pdu);
+
+	// === IDISInterface 实现 ===
+	UFUNCTION(BlueprintNativeEvent, BlueprintCallable, Category = "GRILL DIS")
+	UDISReceiveComponent* GetActorDISReceiveComponent();
+	virtual UDISReceiveComponent* GetActorDISReceiveComponent_Implementation() override
+	{ return GrDISReceiveComponent; }
+
+	UFUNCTION(BlueprintNativeEvent, BlueprintCallable, Category = "GRILL DIS")
+	UDISSendComponent* GetActorDISSendComponent();
+	virtual UDISSendComponent* GetActorDISSendComponent_Implementation() override
+	{ return nullptr; }
 
 	UFUNCTION(BlueprintPure, Category = "Cesium DIS|Entity")
 	FEntityID GetEntityID() const { return EntityID; }
@@ -40,9 +52,18 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Cesium DIS|Entity")
 	bool IsUsingFallbackVisual() const { return bUsingFallbackVisual; }
 
+	UFUNCTION(BlueprintPure, Category = "Cesium DIS|Entity")
+	UDISReceiveComponent* GetGrDISReceiveComponent() const { return GrDISReceiveComponent; }
+
+	UFUNCTION(BlueprintPure, Category = "Cesium DIS|Entity")
+	const FEntityStatePDU& GetMostRecentEntityStatePdu() const;
+
+	UFUNCTION(BlueprintPure, Category = "Cesium DIS|Entity")
+	EForceID GetForceID() const { return ForceID; }
+
 	void SetSelected(bool bSelected);
 
-	FCesiumDISEntityHudData GetHudData(float CurrentWorldTime, float LastUpdateWorldTime) const;
+	FCesiumDISEntityHudData GetHudData(float CurrentWorldTime) const;
 	void ApplyCameraViewMode(ECesiumDISEntityViewMode ViewMode);
 	void SetVisualizationOptions(bool bInShowLabels, bool bInShowTrails, int32 MaxTrailPoints);
 	void AddCameraOrbitInput(float YawDelta, float PitchDelta);
@@ -92,7 +113,7 @@ protected:
 	TObjectPtr<UCameraComponent> FollowCamera;
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Components")
-	TObjectPtr<UCesiumDISReceiveComponent> ReceiveComponent;
+	TObjectPtr<UDISReceiveComponent> GrDISReceiveComponent;
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Components")
 	TObjectPtr<UCesiumDISTrailComponent> TrailComponent;
@@ -113,7 +134,19 @@ protected:
 	bool bShowTrails = false;
 
 private:
+	// === GRILL event callbacks ===
+	UFUNCTION()
+	void HandleDeadReckoningUpdate(FEntityStatePDU DeadReckonedPdu);
+
+	UFUNCTION()
+	void HandleReceivedEntityState(FEntityStatePDU Pdu);
+
+	UFUNCTION()
+	void HandleReceivedRemoveEntity(FRemoveEntityPDU Pdu);
+
 	void ApplyStateToCesium(const FEntityStatePDU& Pdu, bool bAllowJumpReset);
+	bool ShouldRejectJump(const FVector& NewEcefLocation) const;
+	void MarkAppliedEcef(const FVector& EcefLocation) { LastAppliedEcef = EcefLocation; bHasAppliedState = true; }
 	void UpdateFollowCameraTransform(float DeltaTime);
 	void UpdateLabel();
 
@@ -123,12 +156,18 @@ private:
 	/** Whether labels should be visible (controlled by settings). */
 	bool bShowLabels = true;
 
-	/** Smoothed ECEF position for DeadReckoningSmoothed mode to prevent stuttering. */
-	FVector SmoothedEcefLocation = FVector::ZeroVector;
-	bool bHasSmoothedLocation = false;
-
 	/** Target values for smooth camera orbit interpolation. */
 	float TargetOrbitYawDegrees = 0.0f;
 	float TargetOrbitPitchDegrees = -18.0f;
 	float TargetCameraDistance = 1600.0f;
+
+	/** Jump detection state (moved from deleted UCesiumDISReceiveComponent). */
+	FVector LastAppliedEcef = FVector::ZeroVector;
+	bool bHasAppliedState = false;
+
+	/** Whether InitializeFromEntityState has been called (first PDU only). */
+	bool bHasInitialized = false;
+
+	/** World time when the last EntityState PDU was received (for HUD display). */
+	float LastEntityStateWorldTime = -1.0f;
 };

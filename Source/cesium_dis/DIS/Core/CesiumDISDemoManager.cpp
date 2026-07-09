@@ -7,6 +7,8 @@
 #include "CesiumDISSettings.h"
 #include "CesiumDISEntityVisualSettings.h"
 #include "CesiumDISEntityActor.h"
+#include "CesiumDISAirEntity.h"
+#include "CesiumDISLandEntity.h"
 #include "CesiumDISStyle.h"
 #include "CesiumGlobeAnchorComponent.h"
 #include "Engine/GameInstance.h"
@@ -468,7 +470,12 @@ ACesiumDISEntityActor* ACesiumDISDemoManager::FindOrSpawnEntity(const FEntitySta
 	TSubclassOf<ACesiumDISEntityActor> SpawnClass = EntityActorClass;
 	if (!SpawnClass.Get())
 	{
-		SpawnClass = ACesiumDISEntityActor::StaticClass();
+		switch (Pdu.EntityType.Domain)
+		{
+		case 2:  SpawnClass = ACesiumDISAirEntity::StaticClass();  break;
+		case 1:  SpawnClass = ACesiumDISLandEntity::StaticClass(); break;
+		default: SpawnClass = ACesiumDISEntityActor::StaticClass(); break;
+		}
 	}
 
 	FActorSpawnParameters SpawnParams;
@@ -579,19 +586,19 @@ void ACesiumDISDemoManager::CreateOptionsPanel()
 	{
 		if (!WeakThis.IsValid())
 		{
-			return FText::FromString(TEXT("Mode: Unknown"));
+			return FText::FromString(TEXT("运动模式: 未知"));
 		}
 
 		switch (WeakThis->MovementMode)
 		{
 		case ECesiumDISMovementMode::RawPDU:
-			return FText::FromString(TEXT("Mode: RawPDU"));
+			return FText::FromString(TEXT("运动模式: 原始PDU"));
 		case ECesiumDISMovementMode::DeadReckoning:
-			return FText::FromString(TEXT("Mode: DeadReckoning"));
+			return FText::FromString(TEXT("运动模式: 航位推算"));
 		case ECesiumDISMovementMode::DeadReckoningSmoothed:
-			return FText::FromString(TEXT("Mode: DeadReckoningSmoothed"));
+			return FText::FromString(TEXT("运动模式: 航位推算平滑"));
 		}
-		return FText::FromString(TEXT("Mode: Unknown"));
+		return FText::FromString(TEXT("运动模式: 未知"));
 	};
 
 	ListenAddressTextBox = SNew(SEditableTextBox).Text(FText::FromString(ListenAddress));
@@ -650,7 +657,7 @@ void ACesiumDISDemoManager::CreateOptionsPanel()
 							+ SHorizontalBox::Slot().FillWidth(1.0f).VAlign(VAlign_Center)
 							[
 								SNew(STextBlock)
-								.Text(FText::FromString(TEXT("DIS OPTIONS")))
+								.Text(FText::FromString(TEXT("DIS 设置")))
 								.ColorAndOpacity(CesiumDISStyle::TacticalGreen)
 								.Font(FCoreStyle::GetDefaultFontStyle("Bold", 22))
 							]
@@ -663,13 +670,13 @@ void ACesiumDISDemoManager::CreateOptionsPanel()
 						+ SVerticalBox::Slot().AutoHeight().Padding(0.0f, 0.0f, 0.0f, 16.0f)
 						[
 							SNew(STextBlock)
-							.Text(FText::FromString(TEXT("Configure DIS receive settings before capture starts.")))
+							.Text(FText::FromString(TEXT("配置 DIS 数据接收参数。")))
 							.ColorAndOpacity(CesiumDISStyle::DimText)
 							.Font(FCoreStyle::GetDefaultFontStyle("Mono", 11))
 						]
 						+ SVerticalBox::Slot().AutoHeight().Padding(0.0f, 4.0f)
 						[
-							SNew(STextBlock).Text(FText::FromString(TEXT("Receive IP")))
+							SNew(STextBlock).Text(FText::FromString(TEXT("监听地址")))
 							.ColorAndOpacity(CesiumDISStyle::DimText)
 							.Font(FCoreStyle::GetDefaultFontStyle("Mono", 11))
 						]
@@ -679,7 +686,7 @@ void ACesiumDISDemoManager::CreateOptionsPanel()
 						]
 						+ SVerticalBox::Slot().AutoHeight().Padding(0.0f, 4.0f)
 						[
-							SNew(STextBlock).Text(FText::FromString(TEXT("Receive Port")))
+							SNew(STextBlock).Text(FText::FromString(TEXT("监听端口")))
 							.ColorAndOpacity(CesiumDISStyle::DimText)
 							.Font(FCoreStyle::GetDefaultFontStyle("Mono", 11))
 						]
@@ -689,7 +696,7 @@ void ACesiumDISDemoManager::CreateOptionsPanel()
 						]
 						+ SVerticalBox::Slot().AutoHeight().Padding(0.0f, 4.0f)
 						[
-							SNew(STextBlock).Text(FText::FromString(TEXT("Exercise ID")))
+							SNew(STextBlock).Text(FText::FromString(TEXT("演习编号")))
 							.ColorAndOpacity(CesiumDISStyle::DimText)
 							.Font(FCoreStyle::GetDefaultFontStyle("Mono", 11))
 						]
@@ -699,7 +706,7 @@ void ACesiumDISDemoManager::CreateOptionsPanel()
 						]
 						+ SVerticalBox::Slot().AutoHeight().Padding(0.0f, 4.0f)
 						[
-							SNew(STextBlock).Text(FText::FromString(TEXT("Entity Timeout Seconds")))
+							SNew(STextBlock).Text(FText::FromString(TEXT("实体超时时间(秒)")))
 							.ColorAndOpacity(CesiumDISStyle::DimText)
 							.Font(FCoreStyle::GetDefaultFontStyle("Mono", 11))
 						]
@@ -746,27 +753,27 @@ void ACesiumDISDemoManager::CreateOptionsPanel()
 							SNew(SUniformGridPanel).SlotPadding(4.0f)
 							+ SUniformGridPanel::Slot(0, 0)
 							[
-								MakeTacticalButton(TEXT("Start Capture"), CesiumDISStyle::TacticalGreen,
+								MakeTacticalButton(TEXT("开始接收"), CesiumDISStyle::TacticalGreen,
 									FOnClicked::CreateUObject(this, &ACesiumDISDemoManager::HandleStartCaptureClicked))
 							]
 							+ SUniformGridPanel::Slot(1, 0)
 							[
-								MakeTacticalButton(TEXT("Stop Capture"), CesiumDISStyle::WarningRed,
+								MakeTacticalButton(TEXT("停止接收"), CesiumDISStyle::WarningRed,
 									FOnClicked::CreateUObject(this, &ACesiumDISDemoManager::HandleStopCaptureClicked))
 							]
 							+ SUniformGridPanel::Slot(0, 1)
 							[
-								MakeTacticalButton(TEXT("Restart"), CesiumDISStyle::Amber,
+								MakeTacticalButton(TEXT("重启接收"), CesiumDISStyle::Amber,
 									FOnClicked::CreateUObject(this, &ACesiumDISDemoManager::HandleRestartCaptureClicked))
 							]
 							+ SUniformGridPanel::Slot(1, 1)
 							[
-								MakeTacticalButton(TEXT("Clear Entities"), CesiumDISStyle::WarningRed,
+								MakeTacticalButton(TEXT("清除实体"), CesiumDISStyle::WarningRed,
 									FOnClicked::CreateUObject(this, &ACesiumDISDemoManager::HandleClearEntitiesClicked))
 							]
 							+ SUniformGridPanel::Slot(0, 2)
 							[
-								MakeTacticalButton(TEXT("Hide Options"), CesiumDISStyle::DimText,
+								MakeTacticalButton(TEXT("关闭"), CesiumDISStyle::DimText,
 									FOnClicked::CreateUObject(this, &ACesiumDISDemoManager::HandleHideOptionsClicked))
 							]
 						]
@@ -817,6 +824,14 @@ FReply ACesiumDISDemoManager::HandleRestartCaptureClicked()
 
 FReply ACesiumDISDemoManager::HandleClearEntitiesClicked()
 {
+	// Deselect all entities
+	for (const TPair<FEntityID, TObjectPtr<ACesiumDISEntityActor>>& Pair : EntityActors)
+	{
+		if (Pair.Value)
+		{
+			Pair.Value->SetSelected(false);
+		}
+	}
 	ClearEntities();
 	bHasSelectedEntity = false;
 	if (CameraRig)
@@ -859,21 +874,26 @@ FReply ACesiumDISDemoManager::HandleSelectNextEntityClicked()
 	{
 		Keys.Find(SelectedEntityID, CurrentIndex);
 	}
+	// Deselect previous entity
+	if (bHasSelectedEntity)
+	{
+		if (ACesiumDISEntityActor* PrevActor = EntityActors.FindRef(SelectedEntityID))
+		{
+			PrevActor->SetSelected(false);
+		}
+	}
+
 	SelectedEntityID = Keys[(CurrentIndex + 1) % Keys.Num()];
 	bHasSelectedEntity = true;
 
-	// Show detail panel and focus camera (consistent with double-click and M-key)
-	ShowSelectedEntityPanel();
-	if (ACesiumDISEntityActor* EntityActor = EntityActors.FindRef(SelectedEntityID))
+	// Select new entity
+	if (ACesiumDISEntityActor* NewActor = EntityActors.FindRef(SelectedEntityID))
 	{
-		if (APlayerController* PC = GetWorld() ? GetWorld()->GetFirstPlayerController() : nullptr)
-		{
-			if (CameraRig)
-			{
-				CameraRig->SetViewMode(PC, EntityActor, ECesiumDISEntityViewMode::Focus);
-			}
-		}
+		NewActor->SetSelected(true);
 	}
+
+	// Only show detail panel, do NOT focus camera (focus is via focus button only)
+	ShowSelectedEntityPanel();
 
 	return FReply::Handled();
 }
@@ -918,6 +938,14 @@ FReply ACesiumDISDemoManager::HandleFocusSelectedEntityClicked()
 
 FReply ACesiumDISDemoManager::HandleDeselectEntityClicked()
 {
+	// Deselect current entity
+	if (bHasSelectedEntity)
+	{
+		if (ACesiumDISEntityActor* EntityActor = EntityActors.FindRef(SelectedEntityID))
+		{
+			EntityActor->SetSelected(false);
+		}
+	}
 	bHasSelectedEntity = false;
 	if (CameraRig)
 	{
@@ -1098,23 +1126,23 @@ void ACesiumDISDemoManager::CreateStatusPanel()
 		const FString WarningText = Status.LastWarning.IsEmpty() ? TEXT("None") : Status.LastWarning;
 
 	// 获取当前视角模式文本
-	FString ViewModeText = TEXT("Free");
+	FString ViewModeText = TEXT("自由");
 	if (Status.TrackedEntityCount > 0 && WeakCameraRig.IsValid() && WeakCameraRig->GetTrackedEntity())
 	{
 		const ECesiumDISEntityViewMode CurrentMode = WeakCameraRig->GetViewMode();
 		switch (CurrentMode)
 		{
 		case ECesiumDISEntityViewMode::Focus:
-			ViewModeText = TEXT("Focus");
+			ViewModeText = TEXT("聚焦");
 			break;
 		default:
-			ViewModeText = TEXT("Free");
+			ViewModeText = TEXT("自由");
 			break;
 		}
 	}
 
 		return FText::FromString(FString::Printf(
-		TEXT("CESIUM DIS | %s | %d 单位 | %s | Keys: N=Free M=Next F=Focus O=Options"),
+		TEXT("CESIUM DIS | %s | %d 单位 | %s | 快捷键: N=自由视角 M=下一个 F=聚焦 O=设置"),
 		Status.bListening ? TEXT("监听中") : TEXT("已停止"),
 		Status.TrackedEntityCount,
 		*ViewModeText
@@ -1360,7 +1388,7 @@ FCesiumDISEntityHudData ACesiumDISDemoManager::GetSelectedEntityHudData() const
 		{
 			const float Now = GetWorld() ? GetWorld()->GetTimeSeconds() : 0.0f;
 			FCesiumDISEntityHudData Data = EntityActor->GetHudData(Now, LastUpdateTimes.FindRef(SelectedEntityID));
-			Data.MappedClassName = ResolveMappedClassName(LastEntityStatePdus.FindRef(SelectedEntityID).EntityType);
+			Data.MappedClassName = EntityActor->IsUsingFallbackVisual() ? TEXT("未映射") : ResolveMappedClassName(LastEntityStatePdus.FindRef(SelectedEntityID).EntityType);
 			return Data;
 		}
 	}
@@ -1506,8 +1534,23 @@ void ACesiumDISDemoManager::HandleEntityListDoubleClicked(TSharedPtr<FEntityList
 		return;
 	}
 
+	// Deselect previous entity
+	if (bHasSelectedEntity)
+	{
+		if (ACesiumDISEntityActor* PrevActor = EntityActors.FindRef(SelectedEntityID))
+		{
+			PrevActor->SetSelected(false);
+		}
+	}
+
 	SelectedEntityID = Item->EntityID;
 	bHasSelectedEntity = true;
+
+	// Select new entity
+	if (ACesiumDISEntityActor* NewActor = EntityActors.FindRef(SelectedEntityID))
+	{
+		NewActor->SetSelected(true);
+	}
 
 	// Update highlight for all items
 	for (auto& ListItem : EntityListItems)
@@ -1515,20 +1558,9 @@ void ACesiumDISDemoManager::HandleEntityListDoubleClicked(TSharedPtr<FEntityList
 		ListItem->bIsSelected = ListItem->EntityID == Item->EntityID;
 	}
 
+	// Only show detail panel, do NOT focus camera (focus is via focus button only)
 	ShowSelectedEntityPanel();
-
-	// Focus camera on the double-clicked entity
-	if (ACesiumDISEntityActor* EntityActor = EntityActors.FindRef(SelectedEntityID))
-	{
-		if (APlayerController* PC = GetWorld() ? GetWorld()->GetFirstPlayerController() : nullptr)
-		{
-			if (CameraRig)
-			{
-				CameraRig->SetViewMode(PC, EntityActor, ECesiumDISEntityViewMode::Focus);
-			}
-		}
-		EnableUiInputMode();
-	}
+	EnableUiInputMode();
 }
 
 void ACesiumDISDemoManager::RefreshEntityListItems()
@@ -1570,7 +1602,7 @@ void ACesiumDISDemoManager::RefreshEntityListItems()
 					Item->SpeedMps = Data.SpeedMetersPerSecond;
 					Item->MovementModeText = Data.MovementModeText;
 					Item->SecondsSinceUpdate = Data.SecondsSinceUpdate;
-					Item->MappedClassName = Data.MappedClassName;
+					Item->MappedClassName = Pair.Value->IsUsingFallbackVisual() ? TEXT("未映射") : Data.MappedClassName;
 					Item->ForceIDRaw = static_cast<uint8>(LastEntityStatePdus.FindRef(Pair.Key).ForceID);
 					Item->ForceText = Data.ForceText;
 					Item->EntityTypeText = Data.EntityTypeText;
@@ -1601,7 +1633,7 @@ void ACesiumDISDemoManager::RefreshEntityListItems()
 		Item->SpeedMps = Data.SpeedMetersPerSecond;
 		Item->MovementModeText = Data.MovementModeText;
 		Item->SecondsSinceUpdate = Data.SecondsSinceUpdate;
-		Item->MappedClassName = Data.MappedClassName;
+		Item->MappedClassName = Pair.Value->IsUsingFallbackVisual() ? TEXT("未映射") : Data.MappedClassName;
 		Item->ForceIDRaw = static_cast<uint8>(LastEntityStatePdus.FindRef(Pair.Key).ForceID);
 		Item->ForceText = Data.ForceText;
 		Item->EntityTypeText = Data.EntityTypeText;

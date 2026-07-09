@@ -1,5 +1,4 @@
 #include "CesiumDISLandEntity.h"
-#include "CesiumDISReceiveComponent.h"
 #include "NiagaraComponent.h"
 #include "NiagaraSystem.h"
 
@@ -23,14 +22,13 @@ void ACesiumDISLandEntity::InitEffects()
 	{
 		DustComp->SetAsset(DustSys);
 		DustComp->SetVisibility(true);
-		// Position at ground contact point (below vehicle)
 		DustComp->SetRelativeLocation(FVector(0.0f, 0.0f, -10.0f));
 	}
 }
 
-void ACesiumDISLandEntity::InitializeFromEntityState(const FEntityStatePDU& Pdu, const FCesiumDISVisualProfile& InProfile, ECesiumDISMovementMode InMovementMode)
+void ACesiumDISLandEntity::InitializeFromEntityState(const FEntityStatePDU& Pdu)
 {
-	Super::InitializeFromEntityState(Pdu, InProfile, InMovementMode);
+	Super::InitializeFromEntityState(Pdu);
 	InitEffects();
 }
 
@@ -41,8 +39,8 @@ void ACesiumDISLandEntity::TickEffects(float DeltaTime)
 		return;
 	}
 
-	const FEntityStatePDU& Pdu = ReceiveComponent ? ReceiveComponent->GetLastEntityState() : FEntityStatePDU();
-	const float SpeedMps = Pdu.EntityLinearVelocity.Length() / 100.0f; // cm/s -> m/s
+	const FEntityStatePDU& Pdu = GetMostRecentEntityStatePdu();
+	const float SpeedMps = Pdu.EntityLinearVelocity.Length() / 100.0f;
 
 	const bool bShouldActivate = ShouldActivateDust(SpeedMps, VisualProfile.DustSpeedThreshold);
 	if (bShouldActivate && !bDustActive)

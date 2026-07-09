@@ -19,7 +19,7 @@ public:
 	static float CalculateVerticalG(const FVector& VelocityDelta, float DeltaTime);
 
 protected:
-	virtual void InitializeFromEntityState(const FEntityStatePDU& Pdu, const FCesiumDISVisualProfile& InProfile, ECesiumDISMovementMode InMovementMode) override;
+	virtual void InitializeFromEntityState(const FEntityStatePDU& Pdu) override;
 	virtual void TickEffects(float DeltaTime) override;
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Components")

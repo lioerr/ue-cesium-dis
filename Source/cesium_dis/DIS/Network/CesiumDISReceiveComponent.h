@@ -15,7 +15,6 @@ public:
 	UCesiumDISReceiveComponent();
 
 	void SetMovementMode(ECesiumDISMovementMode InMovementMode) { MovementMode = InMovementMode; }
-	ECesiumDISMovementMode GetMovementMode() const { return MovementMode; }
 	void SetMaxSingleUpdateMeters(float InMaxSingleUpdateMeters) { MaxSingleUpdateMeters = InMaxSingleUpdateMeters; }
 
 	void SetEntityState(const FEntityStatePDU& Pdu);

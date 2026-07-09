@@ -2,11 +2,6 @@
 
 #include "CesiumDISStateConverter.h"
 
-float FCesiumDISGeoUtils::DistanceMeters(const FVector& EcefA, const FVector& EcefB)
-{
-	return static_cast<float>(FVector::Distance(EcefA, EcefB));
-}
-
 FString FCesiumDISGeoUtils::FormatEcefSummary(const FVector& Ecef)
 {
 	FEntityStatePDU Pdu;
@@ -53,9 +48,7 @@ void FCesiumDISGeoUtils::EcefToLla(const FVector& Ecef, double& OutLatDeg, doubl
 
 FString FCesiumDISGeoUtils::FormatLlaSummary(const FVector& Ecef)
 {
-	FEntityStatePDU Pdu;
-	Pdu.EcefLocation = Ecef;
-	if (!FCesiumDISStateConverter::IsValidEntityState(Pdu))
+	if (!FCesiumDISStateConverter::IsValidEcef(Ecef))
 	{
 		return TEXT("N/A");
 	}

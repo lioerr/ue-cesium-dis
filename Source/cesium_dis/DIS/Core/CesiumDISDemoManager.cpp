@@ -395,9 +395,8 @@ FCesiumDISStatusSnapshot ACesiumDISDemoManager::GetStatusSnapshot() const
 	if (NetworkSubsystem)
 	{
 		const FCesiumDISReceiveSocketStatus& ReceiveStatus = NetworkSubsystem->GetReceiveStatus();
-		Snapshot.bListening = ReceiveStatus.IsListening();
-		Snapshot.bReceiveSocketOpen = ReceiveStatus.IsListening();
-		Snapshot.ListenAddress = ReceiveStatus.Address;
+	Snapshot.bListening = ReceiveStatus.IsListening();
+	Snapshot.ListenAddress = ReceiveStatus.Address;
 		Snapshot.ListenPort = ReceiveStatus.Port;
 		if (!ReceiveStatus.LastError.IsEmpty())
 		{
@@ -492,7 +491,6 @@ ACesiumDISEntityActor* ACesiumDISDemoManager::FindOrSpawnEntity(const FEntitySta
 	{
 		NewActor->SetVisualizationOptions(
 			Settings->Visualization.bShowLabels,
-			Settings->Visualization.bShowIcons,
 			Settings->Visualization.bShowTrails,
 			Settings->Visualization.MaxTrailPointsPerEntity);
 	}
@@ -514,16 +512,7 @@ FCesiumDISVisualProfile ACesiumDISDemoManager::ResolveVisualProfile(const FEntit
 		}
 	}
 
-	for (const FCesiumDISVisualProfile& Profile : VisualProfiles)
-	{
-		if (Profile.Matches(Pdu))
-		{
-			return Profile;
-		}
-	}
-
 	FCesiumDISVisualProfile DefaultProfile;
-	DefaultProfile.Marking = TEXT("*");
 	DefaultProfile.Scale = 1.0f;
 	DefaultProfile.LabelOffset = FVector(0.0, 0.0, 220.0);
 	return DefaultProfile;
@@ -980,31 +969,26 @@ FReply ACesiumDISDemoManager::HandleCycleMovementModeClicked()
 	return FReply::Handled();
 }
 
-FReply ACesiumDISDemoManager::HandleOpenOptionsClicked()
-{
-	CreateOptionsPanel();
-	return FReply::Handled();
-}
-
 FReply ACesiumDISDemoManager::HandleHideOptionsClicked()
 {
 	DestroyOptionsPanel();
 	return FReply::Handled();
 }
 
+void ACesiumDISDemoManager::ClampSensitivityFromTextBox(const TSharedPtr<SEditableTextBox>& TextBox, float& OutValue, float Min, float Max)
+{
+	if (!TextBox.IsValid())
+	{
+		return;
+	}
+	OutValue = FMath::Clamp(FCString::Atof(*TextBox->GetText().ToString()), Min, Max);
+	TextBox->SetText(FText::FromString(FString::SanitizeFloat(OutValue, 2)));
+}
+
 void ACesiumDISDemoManager::ApplySensitivityValues()
 {
-	if (OrbitSensitivityTextBox.IsValid())
-	{
-		CurrentOrbitSensitivity = FMath::Clamp(FCString::Atof(*OrbitSensitivityTextBox->GetText().ToString()), 0.01f, 10.0f);
-		OrbitSensitivityTextBox->SetText(FText::FromString(FString::SanitizeFloat(CurrentOrbitSensitivity, 2)));
-	}
-
-	if (ZoomSensitivityTextBox.IsValid())
-	{
-		CurrentZoomSensitivity = FMath::Clamp(FCString::Atof(*ZoomSensitivityTextBox->GetText().ToString()), 1.0f, 10000.0f);
-		ZoomSensitivityTextBox->SetText(FText::FromString(FString::SanitizeFloat(CurrentZoomSensitivity, 2)));
-	}
+	ClampSensitivityFromTextBox(OrbitSensitivityTextBox, CurrentOrbitSensitivity, 0.01f, 10.0f);
+	ClampSensitivityFromTextBox(ZoomSensitivityTextBox, CurrentZoomSensitivity, 1.0f, 10000.0f);
 
 	// Update all existing entities immediately
 	for (const TPair<FEntityID, TObjectPtr<ACesiumDISEntityActor>>& Pair : EntityActors)
@@ -1054,26 +1038,7 @@ void ACesiumDISDemoManager::ApplyOptionsPanelValues()
 		EntityTimeoutTextBox->SetText(FText::FromString(FString::SanitizeFloat(EntityTimeoutSeconds, 0)));
 	}
 
-	if (OrbitSensitivityTextBox.IsValid())
-	{
-		CurrentOrbitSensitivity = FMath::Clamp(FCString::Atof(*OrbitSensitivityTextBox->GetText().ToString()), 0.01f, 10.0f);
-		OrbitSensitivityTextBox->SetText(FText::FromString(FString::SanitizeFloat(CurrentOrbitSensitivity, 2)));
-	}
-
-	if (ZoomSensitivityTextBox.IsValid())
-	{
-		CurrentZoomSensitivity = FMath::Clamp(FCString::Atof(*ZoomSensitivityTextBox->GetText().ToString()), 1.0f, 10000.0f);
-		ZoomSensitivityTextBox->SetText(FText::FromString(FString::SanitizeFloat(CurrentZoomSensitivity, 2)));
-	}
-
-	for (const TPair<FEntityID, TObjectPtr<ACesiumDISEntityActor>>& Pair : EntityActors)
-	{
-		if (Pair.Value)
-		{
-			Pair.Value->OrbitRotationSensitivity = CurrentOrbitSensitivity;
-			Pair.Value->ZoomSensitivity = CurrentZoomSensitivity;
-		}
-	}
+	ApplySensitivityValues();
 
 	if (PduRouter)
 	{
@@ -1106,24 +1071,6 @@ void ACesiumDISDemoManager::CreateStatusPanel()
 		}
 
 		const FCesiumDISStatusSnapshot Status = WeakThis->GetStatusSnapshot();
-		const TCHAR* ModeText = TEXT("DeadReckoningSmoothed");
-		switch (Status.MovementMode)
-		{
-		case ECesiumDISMovementMode::RawPDU:
-			ModeText = TEXT("RawPDU");
-			break;
-		case ECesiumDISMovementMode::DeadReckoning:
-			ModeText = TEXT("DeadReckoning");
-			break;
-		case ECesiumDISMovementMode::DeadReckoningSmoothed:
-			ModeText = TEXT("DeadReckoningSmoothed");
-			break;
-		}
-
-		const FString SecondsText = Status.SecondsSinceLastPdu >= 0.0f
-			? FString::Printf(TEXT("%.2fs"), Status.SecondsSinceLastPdu)
-			: TEXT("No PDU");
-		const FString WarningText = Status.LastWarning.IsEmpty() ? TEXT("None") : Status.LastWarning;
 
 	// 获取当前视角模式文本
 	FString ViewModeText = TEXT("自由");
@@ -1290,7 +1237,7 @@ void ACesiumDISDemoManager::CreateEntitiesPanel()
 	EnableUiInputMode();
 }
 
-void ACesiumDISDemoManager::EnableUiInputMode()
+void ACesiumDISDemoManager::ApplyGameAndUIInputMode()
 {
 	APlayerController* PlayerController = GetWorld() ? GetWorld()->GetFirstPlayerController() : nullptr;
 	if (!PlayerController)
@@ -1307,24 +1254,23 @@ void ACesiumDISDemoManager::EnableUiInputMode()
 	PlayerController->bEnableMouseOverEvents = true;
 }
 
+void ACesiumDISDemoManager::EnableUiInputMode()
+{
+	ApplyGameAndUIInputMode();
+}
+
 void ACesiumDISDemoManager::RestoreGameInputMode()
 {
-	APlayerController* PlayerController = GetWorld() ? GetWorld()->GetFirstPlayerController() : nullptr;
-	if (!PlayerController)
-	{
-		return;
-	}
-
 	const bool bAnyHudPanelVisible = StatusPanelWidget.IsValid() || EntitiesPanelWidget.IsValid() || SelectedEntityPanelWidget.IsValid();
 	if (bAnyHudPanelVisible)
 	{
-		FInputModeGameAndUI InputMode;
-		InputMode.SetHideCursorDuringCapture(false);
-		InputMode.SetLockMouseToViewportBehavior(EMouseLockMode::DoNotLock);
-		PlayerController->SetInputMode(InputMode);
-		PlayerController->bShowMouseCursor = true;
-		PlayerController->bEnableClickEvents = true;
-		PlayerController->bEnableMouseOverEvents = true;
+		ApplyGameAndUIInputMode();
+		return;
+	}
+
+	APlayerController* PlayerController = GetWorld() ? GetWorld()->GetFirstPlayerController() : nullptr;
+	if (!PlayerController)
+	{
 		return;
 	}
 
@@ -1355,29 +1301,6 @@ void ACesiumDISDemoManager::DestroyEntitiesPanel()
 
 	EntitiesPanelWidget.Reset();
 	SelectedEntityPanelWidget.Reset();
-}
-
-TArray<FCesiumDISEntityHudData> ACesiumDISDemoManager::GetEntityHudData() const
-{
-	TArray<FCesiumDISEntityHudData> Result;
-	const float Now = GetWorld() ? GetWorld()->GetTimeSeconds() : 0.0f;
-
-	for (const TPair<FEntityID, TObjectPtr<ACesiumDISEntityActor>>& Pair : EntityActors)
-	{
-		if (IsValid(Pair.Value))
-		{
-			const float LastUpdate = LastUpdateTimes.FindRef(Pair.Key);
-			FCesiumDISEntityHudData Data = Pair.Value->GetHudData(Now, LastUpdate);
-			Data.MappedClassName = ResolveMappedClassName(LastEntityStatePdus.FindRef(Pair.Key).EntityType);
-			Result.Add(Data);
-		}
-	}
-
-	Result.Sort([](const FCesiumDISEntityHudData& Left, const FCesiumDISEntityHudData& Right)
-	{
-		return Left.SecondsSinceUpdate < Right.SecondsSinceUpdate;
-	});
-	return Result;
 }
 
 FCesiumDISEntityHudData ACesiumDISDemoManager::GetSelectedEntityHudData() const

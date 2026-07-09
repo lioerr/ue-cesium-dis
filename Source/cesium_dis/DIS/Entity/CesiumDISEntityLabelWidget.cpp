@@ -3,8 +3,6 @@
 #include "Components/Border.h"
 #include "Components/TextBlock.h"
 #include "Blueprint/WidgetTree.h"
-#include "Framework/Application/SlateApplication.h"
-#include "Rendering/SlateRenderer.h"
 #include "Fonts/FontMeasure.h"
 
 UCesiumDISEntityLabelWidget::UCesiumDISEntityLabelWidget(const FObjectInitializer& ObjectInitializer)
@@ -30,13 +28,17 @@ void UCesiumDISEntityLabelWidget::RebuildWidgetTree()
     BackgroundBorder->SetPadding(FMargin(LabelPaddingH, LabelPaddingV, LabelPaddingH, LabelPaddingV));
     BackgroundBorder->SetHorizontalAlignment(HAlign_Fill);
     BackgroundBorder->SetVerticalAlignment(VAlign_Fill);
+    BackgroundBorder->Background.DrawAs = ESlateBrushDrawType::NoDrawType; // ponytail: text-only label, no background
+    BackgroundBorder->Background.Margin = FMargin(0.0f);
 
     LabelTextBlock = WidgetTree->ConstructWidget<UTextBlock>(UTextBlock::StaticClass(), TEXT("LabelTextBlock"));
     LabelTextBlock->SetColorAndOpacity(CesiumDISStyle::White); // updated by ApplyForceColor
     // Use mono font for tactical style
-    LabelTextBlock->SetFont(FSlateFontInfo(FCoreStyle::GetDefaultFont(), 11, FName("Mono")));
+    LabelTextBlock->SetFont(FSlateFontInfo(FCoreStyle::GetDefaultFont(), 12, FName("Bold")));
     LabelTextBlock->SetJustification(ETextJustify::Center);
     LabelTextBlock->SetAutoWrapText(false);
+    LabelTextBlock->SetShadowOffset(FVector2D(2.0f, 2.0f));
+    LabelTextBlock->SetShadowColorAndOpacity(FLinearColor(0.0f, 0.0f, 0.0f, 0.9f));
 
     BackgroundBorder->AddChild(LabelTextBlock);
     WidgetTree->RootWidget = BackgroundBorder;
@@ -68,9 +70,6 @@ void UCesiumDISEntityLabelWidget::ApplyForceColor()
         return;
     }
 
-    // Background: black semi-transparent (same for all factions)
-    BackgroundBorder->SetBrushColor(FLinearColor(0.0f, 0.0f, 0.0f, 0.65f));
-
     // Text: faction color (blue/red/yellow/white)
     LabelTextBlock->SetColorAndOpacity(CesiumDISStyle::GetForceTextColor(ForceIDRaw));
 }
@@ -78,7 +77,7 @@ void UCesiumDISEntityLabelWidget::ApplyForceColor()
 FVector2D UCesiumDISEntityLabelWidget::GetDesiredLabelSize() const
 {
     // Measure text using the Slate font measure service for accurate pixel dimensions
-    const FSlateFontInfo FontInfo = FCoreStyle::GetDefaultFontStyle("Mono", 11);
+    const FSlateFontInfo FontInfo = FCoreStyle::GetDefaultFontStyle("Bold", 12);
 
     FVector2D TextSize(60.0f, 14.0f); // fallback defaults
 
@@ -87,7 +86,7 @@ FVector2D UCesiumDISEntityLabelWidget::GetDesiredLabelSize() const
         TSharedPtr<FSlateFontMeasure> FontMeasure = FSlateApplication::Get().GetRenderer()->GetFontMeasureService();
         if (FontMeasure.IsValid())
         {
-            TextSize = FontMeasure->Measure(FText::FromString(LabelText), FontInfo);
+            TextSize = FontMeasure->Measure(FStringView(*LabelText), FontInfo);
         }
     }
 

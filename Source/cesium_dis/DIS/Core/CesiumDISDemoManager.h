@@ -84,9 +84,6 @@ public:
 	TSubclassOf<ACesiumDISEntityActor> EntityActorClass;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Cesium DIS|Visual")
-	TArray<FCesiumDISVisualProfile> VisualProfiles;
-
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Cesium DIS|Visual")
 	TSoftObjectPtr<UDISClassEnumMappings> DISClassEnumMappings;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Cesium DIS|UI")
@@ -117,13 +114,14 @@ private:
 	void DestroyEntitiesPanel();
 	void EnableUiInputMode();
 	void RestoreGameInputMode();
+	void ApplyGameAndUIInputMode();
+	void ClampSensitivityFromTextBox(const TSharedPtr<SEditableTextBox>& TextBox, float& OutValue, float Min, float Max);
 	void BindKeyboardShortcuts();
 	void HandleFreeViewShortcut();
 	void HandleNextDirectViewShortcut();
 	void HandleToggleOptionsShortcut();
 	void HandleFocusShortcut();
 	void AutoRestoreFreeViewIfNeeded(const FEntityID& RemovedEntityID);
-	TArray<FCesiumDISEntityHudData> GetEntityHudData() const;
 	FCesiumDISEntityHudData GetSelectedEntityHudData() const;
 	FString ResolveMappedClassName(const FEntityType& EntityType) const;
 	FReply HandleStartCaptureClicked();
@@ -135,7 +133,6 @@ private:
 	FReply HandleFocusSelectedEntityClicked();
 	FReply HandleDeselectEntityClicked();
 	FReply HandleCycleMovementModeClicked();
-	FReply HandleOpenOptionsClicked();
 	FReply HandleHideOptionsClicked();
 	void ApplyOptionsPanelValues();
 	void ApplySensitivityValues();

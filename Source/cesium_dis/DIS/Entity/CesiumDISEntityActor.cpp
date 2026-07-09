@@ -72,16 +72,6 @@ ACesiumDISEntityActor::ACesiumDISEntityActor()
 	SelectionIndicator->SetCastShadow(false);
 }
 
-void ACesiumDISEntityActor::BeginPlay()
-{
-	Super::BeginPlay();
-}
-
-void ACesiumDISEntityActor::EndPlay(const EEndPlayReason::Type EndPlayReason)
-{
-	Super::EndPlay(EndPlayReason);
-}
-
 void ACesiumDISEntityActor::Tick(float DeltaTime)
 {
 	Super::Tick(DeltaTime);
@@ -232,7 +222,7 @@ void ACesiumDISEntityActor::ApplyCameraViewMode(ECesiumDISEntityViewMode ViewMod
 	}
 }
 
-void ACesiumDISEntityActor::SetVisualizationOptions(bool bInShowLabels, bool bInShowIcons, bool bInShowTrails, int32 MaxTrailPoints)
+void ACesiumDISEntityActor::SetVisualizationOptions(bool bInShowLabels, bool bInShowTrails, int32 MaxTrailPoints)
 {
 	bShowTrails = bInShowTrails;
 	bShowLabels = bInShowLabels;
@@ -401,22 +391,6 @@ void ACesiumDISEntityActor::UpdateLabel()
 	}
 
 	// EWidgetSpace::Screen handles billboard rotation automatically
-}
-
-FColor ACesiumDISEntityActor::GetForceColor() const
-{
-	if (VisualProfile.bOverrideForceColor)
-	{
-		return VisualProfile.ForceColorOverride;
-	}
-
-	switch (static_cast<uint8>(ForceID))
-	{
-	case 1: case 4:  return FColor(51, 115, 230);   // Blue (友方)
-	case 2: case 5:  return FColor(204, 51, 51);    // Red (敌方)
-	case 3: case 6:  return FColor(204, 191, 51);   // Yellow (中立)
-	default:         return FColor(191, 191, 191);  // White (未知)
-	}
 }
 
 void ACesiumDISEntityActor::SetSelected(bool bSelected)

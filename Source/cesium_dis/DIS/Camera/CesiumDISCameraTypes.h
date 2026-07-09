@@ -10,7 +10,7 @@ enum class ECesiumDISEntityViewMode : uint8
 	Focus UMETA(DisplayName = "Focus")
 };
 
-static FString CesiumDISEntityViewModeToText(ECesiumDISEntityViewMode Mode)
+static inline FString CesiumDISEntityViewModeToText(ECesiumDISEntityViewMode Mode)
 {
 	switch (Mode)
 	{

@@ -41,12 +41,6 @@ struct FCesiumDISVisualProfile
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Cesium DIS|Visual", meta = (ToolTip = "Yaw offset in degrees to compensate for model forward axis"))
 	float MeshYawOffsetDegrees = 0.0f;
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Cesium DIS|Visual")
-	bool bOverrideForceColor = false;
-
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Cesium DIS|Visual", meta = (EditCondition = "bOverrideForceColor"))
-	FColor ForceColorOverride = FColor::White;
-
 	// === Niagara Effects (data-driven from VisualSettings) ===
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Cesium DIS|Effects")
 	TSoftObjectPtr<UNiagaraSystem> ExhaustFX;
@@ -66,22 +60,4 @@ struct FCesiumDISVisualProfile
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Cesium DIS|Effects", meta = (ClampMin = "0.0"))
 	float DustSpeedThreshold = 5.0f;
 
-	static bool IsDefaultEntityType(const FEntityType& EntityType)
-	{
-		return EntityType.EntityKind == 0
-			&& EntityType.Domain == 0
-			&& EntityType.Country == 0
-			&& EntityType.Category == 0
-			&& EntityType.Subcategory == 0
-			&& EntityType.Specific == 0
-			&& EntityType.Extra == 0;
-	}
-
-	bool Matches(const FEntityStatePDU& Pdu) const
-	{
-		const FString TrimmedMarking = Pdu.Marking.TrimStartAndEnd();
-		const bool bMarkingMatches = Marking == TEXT("*") || Marking.Equals(TrimmedMarking, ESearchCase::IgnoreCase);
-		const bool bEntityTypeMatches = IsDefaultEntityType(EntityTypeFilter) || EntityTypeFilter == Pdu.EntityType;
-		return bMarkingMatches && bEntityTypeMatches;
-	}
 };

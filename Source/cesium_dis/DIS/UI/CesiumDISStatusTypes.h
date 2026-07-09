@@ -13,9 +13,6 @@ struct FCesiumDISStatusSnapshot
 	bool bListening = false;
 
 	UPROPERTY(BlueprintReadOnly, Category = "Cesium DIS|Status")
-	bool bReceiveSocketOpen = false;
-
-	UPROPERTY(BlueprintReadOnly, Category = "Cesium DIS|Status")
 	FString ListenAddress = TEXT("0.0.0.0");
 
 	UPROPERTY(BlueprintReadOnly, Category = "Cesium DIS|Status")

@@ -59,9 +59,3 @@ void UCesiumDISNetworkSubsystem::StopReceive()
 	}
 	ReceiveStatus.ReceiveSocketID = INDEX_NONE;
 }
-
-bool UCesiumDISNetworkSubsystem::RestartReceive(const FCesiumDISReceiveSettings& Settings)
-{
-	StopReceive();
-	return StartReceive(Settings);
-}

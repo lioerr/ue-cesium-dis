@@ -23,9 +23,6 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Cesium DIS|Network")
 	void StopReceive();
 
-	UFUNCTION(BlueprintCallable, Category = "Cesium DIS|Network")
-	bool RestartReceive(const FCesiumDISReceiveSettings& Settings);
-
 	const FCesiumDISReceiveSocketStatus& GetReceiveStatus() const { return ReceiveStatus; }
 
 private:

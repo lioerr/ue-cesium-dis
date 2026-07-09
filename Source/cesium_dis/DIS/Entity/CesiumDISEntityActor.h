@@ -44,15 +44,15 @@ public:
 
 	FCesiumDISEntityHudData GetHudData(float CurrentWorldTime, float LastUpdateWorldTime) const;
 	void ApplyCameraViewMode(ECesiumDISEntityViewMode ViewMode);
-	void SetVisualizationOptions(bool bInShowLabels, bool bInShowIcons, bool bInShowTrails, int32 MaxTrailPoints);
+	void SetVisualizationOptions(bool bInShowLabels, bool bInShowTrails, int32 MaxTrailPoints);
 	void AddCameraOrbitInput(float YawDelta, float PitchDelta);
 	void AddCameraZoomInput(float ZoomDelta);
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Cesium DIS|Movement")
-	ECesiumDISMovementMode MovementMode = ECesiumDISMovementMode::DeadReckoningSmoothed;
-
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Cesium DIS|Movement", meta = (ClampMin = "0.0"))
 	float MaxSingleUpdateMeters = 50000.0f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Cesium DIS|Movement")
+	ECesiumDISMovementMode MovementMode = ECesiumDISMovementMode::DeadReckoningSmoothed;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Cesium DIS|Camera")
 	float CameraOrbitYawDegrees = 0.0f;
@@ -69,14 +69,7 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Cesium DIS|Camera", meta = (ClampMin = "0.1"))
 	float ZoomSensitivity = 500.0f;
 
-	float TargetOrbitYawDegrees = 0.0f;
-	float TargetOrbitPitchDegrees = -18.0f;
-	float TargetCameraDistance = 1600.0f;
-
 protected:
-	virtual void BeginPlay() override;
-	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
-
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Components")
 	TObjectPtr<USceneComponent> Root;
 
@@ -123,7 +116,6 @@ private:
 	void ApplyStateToCesium(const FEntityStatePDU& Pdu, bool bAllowJumpReset);
 	void UpdateFollowCameraTransform(float DeltaTime);
 	void UpdateLabel();
-	FColor GetForceColor() const;
 
 	/** Tracks the current camera view mode to decide Relative vs World rotation in UpdateFollowCameraTransform. */
 	ECesiumDISEntityViewMode CurrentCameraViewMode = ECesiumDISEntityViewMode::FreeFlying;
@@ -134,4 +126,9 @@ private:
 	/** Smoothed ECEF position for DeadReckoningSmoothed mode to prevent stuttering. */
 	FVector SmoothedEcefLocation = FVector::ZeroVector;
 	bool bHasSmoothedLocation = false;
+
+	/** Target values for smooth camera orbit interpolation. */
+	float TargetOrbitYawDegrees = 0.0f;
+	float TargetOrbitPitchDegrees = -18.0f;
+	float TargetCameraDistance = 1600.0f;
 };

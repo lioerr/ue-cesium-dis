@@ -19,30 +19,14 @@ struct FCesiumDISPduFilter
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Cesium DIS|PDU", meta = (ClampMin = "0", ClampMax = "255"))
 	uint8 ExerciseID = 1;
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Cesium DIS|PDU")
-	bool bFilterSiteID = false;
-
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Cesium DIS|PDU", meta = (ClampMin = "0", ClampMax = "65535"))
-	int32 SiteID = 0;
-
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Cesium DIS|PDU")
-	bool bFilterApplicationID = false;
-
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Cesium DIS|PDU", meta = (ClampMin = "0", ClampMax = "65535"))
-	int32 ApplicationID = 0;
-
 	bool Accepts(const FEntityStatePDU& Pdu) const
 	{
-		return Pdu.ExerciseID == ExerciseID
-			&& (!bFilterSiteID || Pdu.EntityID.Site == SiteID)
-			&& (!bFilterApplicationID || Pdu.EntityID.Application == ApplicationID);
+		return Pdu.ExerciseID == ExerciseID;
 	}
 
 	bool Accepts(const FEntityStateUpdatePDU& Pdu) const
 	{
-		return Pdu.ExerciseID == ExerciseID
-			&& (!bFilterSiteID || Pdu.EntityID.Site == SiteID)
-			&& (!bFilterApplicationID || Pdu.EntityID.Application == ApplicationID);
+		return Pdu.ExerciseID == ExerciseID;
 	}
 
 	static FEntityID GetRemoveEntityKey(const FRemoveEntityPDU& Pdu)

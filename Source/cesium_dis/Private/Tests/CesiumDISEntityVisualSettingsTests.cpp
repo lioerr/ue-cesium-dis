@@ -4,44 +4,6 @@
 #include "CesiumDISVisualProfile.h"
 #include "Misc/AutomationTest.h"
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCesiumDISVisualProfileMatchingTest, "cesium_dis.DIS.VisualProfile.Matching", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
-
-bool FCesiumDISVisualProfileMatchingTest::RunTest(const FString& Parameters)
-{
-	FEntityStatePDU Pdu;
-	Pdu.Marking = TEXT("F16-DEMO");
-	Pdu.EntityType.EntityKind = 1;
-	Pdu.EntityType.Domain = 2;
-	Pdu.EntityType.Country = 225;
-	Pdu.EntityType.Category = 1;
-	Pdu.EntityType.Subcategory = 3;
-
-	FCesiumDISVisualProfile WildcardProfile;
-	WildcardProfile.Marking = TEXT("*");
-	TestTrue(TEXT("Wildcard marking and default EntityType match"), WildcardProfile.Matches(Pdu));
-
-	FCesiumDISVisualProfile EntityTypeProfile;
-	EntityTypeProfile.Marking = TEXT("*");
-	EntityTypeProfile.EntityTypeFilter = Pdu.EntityType;
-	TestTrue(TEXT("Exact EntityType matches"), EntityTypeProfile.Matches(Pdu));
-
-	EntityTypeProfile.EntityTypeFilter.Subcategory = 4;
-	TestFalse(TEXT("Different EntityType does not match"), EntityTypeProfile.Matches(Pdu));
-
-	FCesiumDISVisualProfile MarkingProfile;
-	MarkingProfile.Marking = TEXT("f16-demo");
-	TestTrue(TEXT("Marking match is case insensitive"), MarkingProfile.Matches(Pdu));
-
-	FCesiumDISVisualProfile SpecificMarkingDefaultEntity;
-	SpecificMarkingDefaultEntity.Marking = TEXT("F16-DEMO");
-	TestTrue(TEXT("Specific marking with default EntityType matches by marking"), SpecificMarkingDefaultEntity.Matches(Pdu));
-
-	SpecificMarkingDefaultEntity.Marking = TEXT("OTHER");
-	TestFalse(TEXT("Different marking with default EntityType does not match"), SpecificMarkingDefaultEntity.Matches(Pdu));
-
-	return true;
-}
-
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCesiumDISEntityVisualSettingsResolveTest, "cesium_dis.DIS.VisualSettings.Resolve", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 
 bool FCesiumDISEntityVisualSettingsResolveTest::RunTest(const FString& Parameters)

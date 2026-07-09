@@ -9,8 +9,6 @@ bool FCesiumDISPduRouterFilterTest::RunTest(const FString& Parameters)
 {
 	FCesiumDISPduFilter Filter;
 	Filter.ExerciseID = 1;
-	Filter.bFilterSiteID = false;
-	Filter.bFilterApplicationID = false;
 
 	FEntityStatePDU Pdu;
 	Pdu.ExerciseID = 1;
@@ -22,18 +20,6 @@ bool FCesiumDISPduRouterFilterTest::RunTest(const FString& Parameters)
 	Pdu.ExerciseID = 2;
 	TestFalse(TEXT("Different exercise is rejected"), Filter.Accepts(Pdu));
 
-	Pdu.ExerciseID = 1;
-	Filter.bFilterSiteID = true;
-	Filter.SiteID = 11;
-	TestFalse(TEXT("Site filter rejects mismatched site"), Filter.Accepts(Pdu));
-
-	Filter.SiteID = 10;
-	Filter.bFilterApplicationID = true;
-	Filter.ApplicationID = 21;
-	TestFalse(TEXT("Application filter rejects mismatched application"), Filter.Accepts(Pdu));
-
-	Filter.ApplicationID = 20;
-	TestTrue(TEXT("All enabled filters match"), Filter.Accepts(Pdu));
 	return true;
 }
 

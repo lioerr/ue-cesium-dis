@@ -23,7 +23,6 @@ bool FCesiumDISVisualizationSettingsDefaultsTest::RunTest(const FString& Paramet
 {
 	const UCesiumDISSettings* Settings = GetDefault<UCesiumDISSettings>();
 	TestTrue(TEXT("Labels are enabled by default"), Settings->Visualization.bShowLabels);
-	TestFalse(TEXT("Icons are disabled by default"), Settings->Visualization.bShowIcons);
 	TestFalse(TEXT("Trails are disabled by default"), Settings->Visualization.bShowTrails);
 	TestEqual(TEXT("Trail point cap has safe default"), Settings->Visualization.MaxTrailPointsPerEntity, 120);
 	return true;

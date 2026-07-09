@@ -13,7 +13,6 @@ bool FCesiumDISNetworkStatusTest::RunTest(const FString& Parameters)
 	Status.Address = TEXT("0.0.0.0");
 	Status.Port = 3001;
 	TestTrue(TEXT("Non-negative socket id means listening"), Status.IsListening());
-	TestEqual(TEXT("Endpoint text includes address and port"), Status.GetEndpointText(), FString(TEXT("0.0.0.0:3001")));
 	Status.ReceiveSocketID = INDEX_NONE;
 	Status.LastError = TEXT("Failed to listen");
 	TestFalse(TEXT("INDEX_NONE means closed"), Status.IsListening());

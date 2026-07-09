@@ -13,9 +13,4 @@ struct FCesiumDISReceiveSocketStatus
 	{
 		return ReceiveSocketID != INDEX_NONE;
 	}
-
-	FString GetEndpointText() const
-	{
-		return FString::Printf(TEXT("%s:%d"), *Address, Port);
-	}
 };

@@ -4,6 +4,7 @@
 #include "CesiumDISVisualProfile.h"
 #include "Engine/DeveloperSettings.h"
 #include "Engine/SkeletalMesh.h"
+#include "NiagaraSystem.h"
 #include "CesiumDISEntityVisualSettings.generated.h"
 
 USTRUCT(BlueprintType)
@@ -28,6 +29,25 @@ struct FCesiumDISEntityTypeVisualMapping
 
 	UPROPERTY(EditAnywhere, Config, BlueprintReadWrite, Category = "Cesium DIS|Visual", meta = (ToolTip = "Yaw offset in degrees to compensate for model forward axis. 0=+X forward, 90=+Y forward, 180=-X forward, -90=-Y forward"))
 	float MeshYawOffsetDegrees = 0.0f;
+
+	// === Niagara Effects ===
+	UPROPERTY(EditAnywhere, Config, BlueprintReadWrite, Category = "Cesium DIS|Effects")
+	TSoftObjectPtr<UNiagaraSystem> ExhaustFX;
+
+	UPROPERTY(EditAnywhere, Config, BlueprintReadWrite, Category = "Cesium DIS|Effects")
+	TSoftObjectPtr<UNiagaraSystem> VaporFX;
+
+	UPROPERTY(EditAnywhere, Config, BlueprintReadWrite, Category = "Cesium DIS|Effects")
+	TSoftObjectPtr<UNiagaraSystem> DustFX;
+
+	UPROPERTY(EditAnywhere, Config, BlueprintReadWrite, Category = "Cesium DIS|Effects", meta = (ClampMin = "0.1"))
+	float ExhaustSpeedScale = 1.0f;
+
+	UPROPERTY(EditAnywhere, Config, BlueprintReadWrite, Category = "Cesium DIS|Effects", meta = (ClampMin = "1.0"))
+	float VaporGThreshold = 7.0f;
+
+	UPROPERTY(EditAnywhere, Config, BlueprintReadWrite, Category = "Cesium DIS|Effects", meta = (ClampMin = "0.0"))
+	float DustSpeedThreshold = 5.0f;
 };
 
 UCLASS(Config = Game, DefaultConfig, BlueprintType, meta = (DisplayName = "Cesium DIS Entity Visuals"))

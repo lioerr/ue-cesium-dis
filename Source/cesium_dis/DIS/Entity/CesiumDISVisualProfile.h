@@ -4,6 +4,7 @@
 #include "Engine/StaticMesh.h"
 #include "Engine/SkeletalMesh.h"
 #include "PDUMasterInclude.h"
+#include "NiagaraSystem.h"
 #include "CesiumDISVisualProfile.generated.h"
 
 UENUM(BlueprintType)
@@ -45,6 +46,25 @@ struct FCesiumDISVisualProfile
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Cesium DIS|Visual", meta = (EditCondition = "bOverrideForceColor"))
 	FColor ForceColorOverride = FColor::White;
+
+	// === Niagara Effects (data-driven from VisualSettings) ===
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Cesium DIS|Effects")
+	TSoftObjectPtr<UNiagaraSystem> ExhaustFX;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Cesium DIS|Effects")
+	TSoftObjectPtr<UNiagaraSystem> VaporFX;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Cesium DIS|Effects")
+	TSoftObjectPtr<UNiagaraSystem> DustFX;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Cesium DIS|Effects", meta = (ClampMin = "0.1"))
+	float ExhaustSpeedScale = 1.0f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Cesium DIS|Effects", meta = (ClampMin = "1.0"))
+	float VaporGThreshold = 7.0f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Cesium DIS|Effects", meta = (ClampMin = "0.0"))
+	float DustSpeedThreshold = 5.0f;
 
 	static bool IsDefaultEntityType(const FEntityType& EntityType)
 	{

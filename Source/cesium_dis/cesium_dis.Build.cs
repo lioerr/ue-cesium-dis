@@ -26,7 +26,8 @@ public class cesium_dis : ModuleRules
 			"JsonUtilities",
 			"CesiumRuntime",
 			"DISRuntime",
-			"ProceduralMeshComponent"
+			"ProceduralMeshComponent",
+			"Niagara"
 		});
 
 		PrivateDependencyModuleNames.AddRange(new string[] {  });

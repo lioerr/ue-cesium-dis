@@ -24,6 +24,12 @@ bool UCesiumDISEntityVisualSettings::ResolveFromMappings(const TArray<FCesiumDIS
 			OutProfile.Scale = Mapping.Scale;
 			OutProfile.LabelOffset = Mapping.LabelOffset;
 			OutProfile.MeshYawOffsetDegrees = Mapping.MeshYawOffsetDegrees;
+			OutProfile.ExhaustFX = Mapping.ExhaustFX;
+			OutProfile.VaporFX = Mapping.VaporFX;
+			OutProfile.DustFX = Mapping.DustFX;
+			OutProfile.ExhaustSpeedScale = Mapping.ExhaustSpeedScale;
+			OutProfile.VaporGThreshold = Mapping.VaporGThreshold;
+			OutProfile.DustSpeedThreshold = Mapping.DustSpeedThreshold;
 			return true;
 		}
 	}

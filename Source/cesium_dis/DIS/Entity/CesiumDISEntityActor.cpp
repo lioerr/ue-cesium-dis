@@ -37,8 +37,9 @@ ACesiumDISEntityActor::ACesiumDISEntityActor()
 	LabelWidgetComponent = CreateDefaultSubobject<UWidgetComponent>(TEXT("LabelWidget"));
 	LabelWidgetComponent->SetupAttachment(Root);
 	LabelWidgetComponent->SetWidgetSpace(EWidgetSpace::Screen);
-	LabelWidgetComponent->SetDrawAtDesiredSize(true); // auto-size to widget content
-	LabelWidgetComponent->SetVisibility(false);
+	LabelWidgetComponent->SetDrawAtDesiredSize(false); // manual size control in UpdateLabel
+	LabelWidgetComponent->SetDrawSize(FVector2D(100.0f, 20.0f)); // fallback size before widget initializes
+	LabelWidgetComponent->SetVisibility(true); // visible by default; hidden only in Focus mode
 	LabelWidgetComponent->SetCastShadow(false);
 	LabelWidgetComponent->SetWidgetClass(UCesiumDISEntityLabelWidget::StaticClass());
 
@@ -366,13 +367,11 @@ void ACesiumDISEntityActor::UpdateLabel()
 		return;
 	}
 
-	// Sync visibility every frame: fixes issue where labels don't appear on spawn
-	// because UWidgetComponent in Screen space may not pick up SetVisibility calls
-	// made during entity initialization before the widget is fully registered.
+	// Sync visibility every frame
 	const bool bShouldShowLabel = bShowLabels && CurrentCameraViewMode != ECesiumDISEntityViewMode::Focus;
 	LabelWidgetComponent->SetVisibility(bShouldShowLabel);
 
-	// Update text and force color on the widget
+	// Update text, force color, and dynamic draw size on the widget
 	if (UCesiumDISEntityLabelWidget* LabelWidget = Cast<UCesiumDISEntityLabelWidget>(LabelWidgetComponent->GetUserWidgetObject()))
 	{
 		const FString EntityName = Marking.IsEmpty()
@@ -380,6 +379,10 @@ void ACesiumDISEntityActor::UpdateLabel()
 			: Marking;
 		LabelWidget->SetLabelText(EntityName);
 		LabelWidget->SetForceID(static_cast<uint8>(ForceID));
+
+		// Update draw size to match text content (replaces SetDrawAtDesiredSize)
+		const FVector2D DesiredSize = LabelWidget->GetDesiredLabelSize();
+		LabelWidgetComponent->SetDrawSize(DesiredSize);
 	}
 
 	// Distance-based render scale: keep label readable at range (like DCS)

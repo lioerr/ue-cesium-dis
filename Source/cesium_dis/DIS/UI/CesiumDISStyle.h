@@ -42,4 +42,17 @@ struct CESIUM_DIS_API CesiumDISStyle
 
     /** Returns a human-readable Chinese force name. */
     static FString GetForceText(uint8 ForceID);
+
+    // ===== Main Menu =====
+    static const FLinearColor MainMenuOverlay;      // (0.02, 0.04, 0.03, 0.55)
+    static const FLinearColor MainMenuTitle;        // (0.96, 0.97, 0.94, 1)
+    static const FLinearColor MainMenuEyebrow;      // (0.63, 0.75, 0.59, 0.4)
+    static const FLinearColor MainMenuCategoryDim;  // (0.75, 0.82, 0.71, 0.28)
+    static const FLinearColor MainMenuCategoryOn;   // (0.94, 0.90, 0.75, 1)
+    static const FLinearColor MainMenuRowHover;     // (1, 1, 1, 0.035)
+    static const FLinearColor MainMenuValue;        // (0.83, 0.69, 0.31, 0.85)
+    static const FLinearColor MainMenuHint;         // (0.59, 0.67, 0.55, 0.28)
+    static constexpr float MainMenuBlurStrength = 28.f;
+    static constexpr float MainMenuContentWidthFraction = 0.88f;
+    static constexpr float MainMenuContentMaxWidth = 1280.f;
 };

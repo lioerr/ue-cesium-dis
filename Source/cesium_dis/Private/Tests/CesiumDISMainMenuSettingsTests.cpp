@@ -1,0 +1,73 @@
+#if WITH_DEV_AUTOMATION_TESTS
+
+#include "CesiumDISMainMenuTypes.h"
+#include "Misc/AutomationTest.h"
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FCesiumDISMainMenuSettingsSanitizeTest,
+	"cesium_dis.DIS.MainMenu.SettingsSanitize",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FCesiumDISMainMenuSettingsSanitizeTest::RunTest(const FString& Parameters)
+{
+	FCesiumDISMainMenuSettings Settings;
+	TestEqual(TEXT("Listen address defaults to all interfaces"), Settings.ListenAddress, FString(TEXT("0.0.0.0")));
+	TestEqual(TEXT("UDP port defaults to 3001"), Settings.UDPPort, 3001);
+	TestEqual(TEXT("Exercise ID defaults to 1"), Settings.ExerciseID, 1);
+	TestEqual(TEXT("Entity timeout defaults to 30s"), Settings.EntityTimeoutSeconds, 30.f);
+	TestEqual(TEXT("Orbit sensitivity defaults to 1"), Settings.OrbitSensitivity, 1.f);
+	TestEqual(TEXT("Zoom sensitivity defaults to 500"), Settings.ZoomSensitivity, 500.f);
+	TestTrue(TEXT("Icons are enabled by default"), Settings.bShowIcons);
+	TestEqual(TEXT("Icon distance threshold defaults to 1000m"), Settings.IconDistanceThresholdMeters, 1000.f);
+	TestEqual(
+		TEXT("Movement mode defaults to smoothed dead reckoning"),
+		Settings.MovementMode,
+		ECesiumDISMovementMode::DeadReckoningSmoothed);
+
+	Settings.ListenAddress = TEXT("   ");
+	Settings.UDPPort = 80;
+	Settings.ExerciseID = 999;
+	Settings.EntityTimeoutSeconds = 0.f;
+	Settings.OrbitSensitivity = 100.f;
+	Settings.ZoomSensitivity = 0.f;
+	Settings.IconDistanceThresholdMeters = 1.f;
+	Settings.Sanitize();
+
+	TestEqual(TEXT("Empty listen address sanitizes to 0.0.0.0"), Settings.ListenAddress, FString(TEXT("0.0.0.0")));
+	TestEqual(TEXT("UDP port clamps to minimum 1024"), Settings.UDPPort, 1024);
+	TestEqual(TEXT("Exercise ID clamps to maximum 255"), Settings.ExerciseID, 255);
+	TestEqual(TEXT("Entity timeout clamps to minimum 1s"), Settings.EntityTimeoutSeconds, 1.f);
+	TestEqual(TEXT("Orbit sensitivity clamps to maximum 10"), Settings.OrbitSensitivity, 10.f);
+	TestEqual(TEXT("Zoom sensitivity clamps to minimum 1"), Settings.ZoomSensitivity, 1.f);
+	TestEqual(TEXT("Icon distance clamps to minimum 10m"), Settings.IconDistanceThresholdMeters, 10.f);
+
+	TestEqual(
+		TEXT("Cycle from smoothed goes to dead reckoning"),
+		FCesiumDISMainMenuSettings::CycleMovementMode(ECesiumDISMovementMode::DeadReckoningSmoothed),
+		ECesiumDISMovementMode::DeadReckoning);
+	TestEqual(
+		TEXT("Cycle from dead reckoning goes to raw PDU"),
+		FCesiumDISMainMenuSettings::CycleMovementMode(ECesiumDISMovementMode::DeadReckoning),
+		ECesiumDISMovementMode::RawPDU);
+	TestEqual(
+		TEXT("Cycle from raw PDU goes to smoothed"),
+		FCesiumDISMainMenuSettings::CycleMovementMode(ECesiumDISMovementMode::RawPDU),
+		ECesiumDISMovementMode::DeadReckoningSmoothed);
+
+	TestEqual(
+		TEXT("Display text for raw PDU"),
+		FCesiumDISMainMenuSettings::MovementModeDisplayText(ECesiumDISMovementMode::RawPDU),
+		FString(TEXT("原始PDU")));
+	TestEqual(
+		TEXT("Display text for dead reckoning"),
+		FCesiumDISMainMenuSettings::MovementModeDisplayText(ECesiumDISMovementMode::DeadReckoning),
+		FString(TEXT("航位推算")));
+	TestEqual(
+		TEXT("Display text for smoothed"),
+		FCesiumDISMainMenuSettings::MovementModeDisplayText(ECesiumDISMovementMode::DeadReckoningSmoothed),
+		FString(TEXT("航位推算平滑")));
+
+	return true;
+}
+
+#endif

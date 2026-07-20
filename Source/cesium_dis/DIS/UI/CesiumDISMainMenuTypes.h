@@ -35,11 +35,12 @@ struct FCesiumDISMainMenuSettings
 
 	static ECesiumDISMovementMode CycleMovementMode(ECesiumDISMovementMode Mode)
 	{
+		// Match ACesiumDISDemoManager::HandleCycleMovementModeClicked order.
 		switch (Mode)
 		{
-		case ECesiumDISMovementMode::DeadReckoningSmoothed: return ECesiumDISMovementMode::DeadReckoning;
-		case ECesiumDISMovementMode::DeadReckoning: return ECesiumDISMovementMode::RawPDU;
-		default: return ECesiumDISMovementMode::DeadReckoningSmoothed;
+		case ECesiumDISMovementMode::RawPDU: return ECesiumDISMovementMode::DeadReckoning;
+		case ECesiumDISMovementMode::DeadReckoning: return ECesiumDISMovementMode::DeadReckoningSmoothed;
+		default: return ECesiumDISMovementMode::RawPDU;
 		}
 	}
 

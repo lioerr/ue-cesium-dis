@@ -42,17 +42,17 @@ bool FCesiumDISMainMenuSettingsSanitizeTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("Icon distance clamps to minimum 10m"), Settings.IconDistanceThresholdMeters, 10.f);
 
 	TestEqual(
-		TEXT("Cycle from smoothed goes to dead reckoning"),
-		FCesiumDISMainMenuSettings::CycleMovementMode(ECesiumDISMovementMode::DeadReckoningSmoothed),
+		TEXT("Cycle from raw PDU goes to dead reckoning"),
+		FCesiumDISMainMenuSettings::CycleMovementMode(ECesiumDISMovementMode::RawPDU),
 		ECesiumDISMovementMode::DeadReckoning);
 	TestEqual(
-		TEXT("Cycle from dead reckoning goes to raw PDU"),
+		TEXT("Cycle from dead reckoning goes to smoothed"),
 		FCesiumDISMainMenuSettings::CycleMovementMode(ECesiumDISMovementMode::DeadReckoning),
-		ECesiumDISMovementMode::RawPDU);
-	TestEqual(
-		TEXT("Cycle from raw PDU goes to smoothed"),
-		FCesiumDISMainMenuSettings::CycleMovementMode(ECesiumDISMovementMode::RawPDU),
 		ECesiumDISMovementMode::DeadReckoningSmoothed);
+	TestEqual(
+		TEXT("Cycle from smoothed goes to raw PDU"),
+		FCesiumDISMainMenuSettings::CycleMovementMode(ECesiumDISMovementMode::DeadReckoningSmoothed),
+		ECesiumDISMovementMode::RawPDU);
 
 	TestEqual(
 		TEXT("Display text for raw PDU"),

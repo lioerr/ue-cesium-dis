@@ -526,16 +526,12 @@ Key body logic in `Capture`:
 1. `MergeWithDefaults`; on fail → `HttpStatus=400`
 2. `Georeference = ACesiumGeoreference::GetDefaultGeoreference(World)`; null → `503`
 3. Spawn/reuse `ACesiumDISCaptureCameraActor` in `World`
-4. `UnrealPos = Georeference->TransformLongitudeLatitudeHeightPositionToUnreal(FVector(Lon, Lat, Alt))`  
-   (Cesium order: **X=lon, Y=lat, Z=height**)
-5. `EsuRot = FCesiumDISCaptureMath::EnuQuatToEsuRotator(Request.Quat)`
-6. `UeRot = Georeference->TransformEastSouthUpRotatorToUnreal(EsuRot, UnrealPos)`
-7. Convert `UnrealPos` to world if Georeference is not at identity: prefer setting capture actor attach/transform in the same space DemoManager/globe anchors use. If Georeference is a placed actor, use:
-   `WorldLoc = Georeference->GetActorTransform().TransformPosition(UnrealPos)`  
-   `WorldRot = Georeference->GetActorTransform().TransformRotation(UeRot.Quaternion()).Rotator()`  
-   (Match whatever the project already does for entity placement — check `CesiumDISEntityActor` / GlobeAnchor; if entities use GlobeAnchor LLH, prefer spawning with temporary `UCesiumGlobeAnchorComponent` `MoveToLongitudeLatitudeHeight` + set rotation from ESU for consistency.)
-8. `HFov = HorizontalFovDegrees(Width, Fx)`; `EnsureRenderTarget`; `SetCapturePose`; `CaptureNow`
-9. Optional: `FPlatformProcess::Sleep(0.05f)` only if tiles empty in manual test — prefer single `CaptureScene` first; add one-frame defer only if needed later
+4. Prefer the same geospatial path as `ACesiumDISEntityActor`: add `UCesiumGlobeAnchorComponent` on the capture actor (create in actor ctor or ensure in service).
+5. `GlobeAnchor->MoveToLongitudeLatitudeHeight(FVector(Lon, Lat, Alt))` — Cesium order **X=lon, Y=lat, Z=height**
+6. `EsuRot = FCesiumDISCaptureMath::EnuQuatToEsuRotator(Request.Quat)` then `GlobeAnchor->SetEastSouthUpRotation(EsuRot.Quaternion())` (same pattern as `SetEastSouthUpRotation` in entity actor)
+7. Read final `CaptureActor->GetActorLocation()` / `GetActorRotation()` for SceneCapture (GlobeAnchor already updated the actor transform)
+8. `HFov = HorizontalFovDegrees(Width, Fx)`; `EnsureRenderTarget`; set `SceneCapture->FOVAngle`; `CaptureNow`
+9. Prefer single `CaptureScene` first; only add a short wait/second capture if PIE shows empty Cesium tiles
 10. `EncodeRenderTarget` via `IImageWrapperModule` (`PNG` / `JPEG`), `ReadPixels` from RT
 
 Encode sketch:
@@ -565,7 +561,7 @@ OutBytes.Append(Compressed.GetData(), Compressed.Num());
 OutContentType = (Format == ECesiumDISCaptureImageFormat::Png) ? TEXT("image/png") : TEXT("image/jpeg");
 ```
 
-- [ ] **Step 2: Align placement with existing Cesium entity code** — open `CesiumDISEntityActor` / DemoManager; if GlobeAnchor is used, use the same LLH placement API instead of raw Georeference matrix to avoid origin mistakes. Document the chosen path in a one-line comment on `Capture`.
+- [ ] **Step 2: Wire GlobeAnchor on `ACesiumDISCaptureCameraActor`** — mirror entity ctor: `CreateDefaultSubobject<UCesiumGlobeAnchorComponent>`, `SetAdjustOrientationForGlobeWhenMoving(false)` for capture (orientation comes from request), `SetTeleportWhenUpdatingTransform(true)`.
 
 - [ ] **Step 3: Compile**
 

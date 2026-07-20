@@ -1,8 +1,12 @@
 # Unreal generated files
-Binaries/
-DerivedDataCache/
-Intermediate/
-Saved/
+**/Binaries/*
+**/DerivedDataCache/
+**/Intermediate/*
+**/Saved/
+
+# Keep plugin precompiled binaries (Marketplace plugins need DLLs to load)
+!Plugins/CesiumForUnreal/Binaries/**
+!Plugins/GRILLDISForUnreal/Binaries/**
 
 # IDE files
 .vs/
@@ -12,6 +16,7 @@ Saved/
 
 # Local workflow state
 .superpowers/
+.worktrees/
 
 # Local/editor secrets
 Config/DefaultEngine.ini

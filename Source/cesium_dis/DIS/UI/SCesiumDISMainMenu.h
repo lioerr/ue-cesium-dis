@@ -1,0 +1,50 @@
+#pragma once
+
+#include "CoreMinimal.h"
+#include "Widgets/SCompoundWidget.h"
+#include "CesiumDISMainMenuTypes.h"
+
+class SEditableText;
+
+DECLARE_DELEGATE_OneParam(FOnCesiumDISMainMenuConfirm, const FCesiumDISMainMenuSettings&);
+
+class SCesiumDISMainMenu : public SCompoundWidget
+{
+public:
+	SLATE_BEGIN_ARGS(SCesiumDISMainMenu) {}
+		SLATE_ARGUMENT(FCesiumDISMainMenuSettings, InitialSettings)
+		SLATE_ARGUMENT(bool, bHasEnteredSimulation)
+		SLATE_EVENT(FOnCesiumDISMainMenuConfirm, OnConfirm)
+	SLATE_END_ARGS()
+
+	void Construct(const FArguments& InArgs);
+	void SetHasEnteredSimulation(bool bEntered);
+	FCesiumDISMainMenuSettings GetSettings() const { return Settings; }
+
+private:
+	TSharedRef<SWidget> BuildCategoryBar();
+	TSharedRef<SWidget> BuildNetworkList();
+	TSharedRef<SWidget> BuildCameraList();
+	TSharedRef<SWidget> BuildVisualList();
+	TSharedRef<SWidget> BuildSettingsRow(const FText& Label, TSharedRef<SWidget> Right);
+	TSharedRef<SWidget> BuildEditableValue(TSharedPtr<SEditableText>& OutBox, const FString& Initial);
+	FReply OnCategoryClicked(ECesiumDISMainMenuCategory Cat);
+	FReply OnToggleIcons();
+	FReply OnCycleMovement();
+	FReply OnConfirmClicked();
+	FText GetConfirmText() const;
+	EVisibility GetListVisibility(ECesiumDISMainMenuCategory Cat) const;
+
+	FCesiumDISMainMenuSettings Settings;
+	bool bHasEnteredSimulation = false;
+	ECesiumDISMainMenuCategory ActiveCategory = ECesiumDISMainMenuCategory::Network;
+	FOnCesiumDISMainMenuConfirm OnConfirm;
+
+	TSharedPtr<SEditableText> ListenAddressEdit;
+	TSharedPtr<SEditableText> UDPPortEdit;
+	TSharedPtr<SEditableText> ExerciseIDEdit;
+	TSharedPtr<SEditableText> TimeoutEdit;
+	TSharedPtr<SEditableText> OrbitEdit;
+	TSharedPtr<SEditableText> ZoomEdit;
+	TSharedPtr<SEditableText> IconDistanceEdit;
+};

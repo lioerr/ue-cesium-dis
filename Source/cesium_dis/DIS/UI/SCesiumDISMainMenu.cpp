@@ -1,0 +1,502 @@
+#include "SCesiumDISMainMenu.h"
+
+#include "CesiumDISStyle.h"
+#include "Engine/Engine.h"
+#include "Engine/GameViewportClient.h"
+#include "Styling/CoreStyle.h"
+#include "Widgets/Input/SButton.h"
+#include "Widgets/Input/SEditableText.h"
+#include "Widgets/Layout/SBackgroundBlur.h"
+#include "Widgets/Layout/SBorder.h"
+#include "Widgets/Layout/SBox.h"
+#include "Widgets/SBoxPanel.h"
+#include "Widgets/SOverlay.h"
+#include "Widgets/Text/STextBlock.h"
+
+namespace CesiumDISMainMenuPrivate
+{
+	static void ResolveLayoutMetrics(float& OutContentWidth, float& OutVerticalPadding)
+	{
+		OutContentWidth = CesiumDISStyle::MainMenuContentMaxWidth;
+		OutVerticalPadding = 64.f;
+
+		if (GEngine && GEngine->GameViewport)
+		{
+			FVector2D ViewportSize(0.f, 0.f);
+			GEngine->GameViewport->GetViewportSize(ViewportSize);
+			if (ViewportSize.X > 0.f)
+			{
+				OutContentWidth = FMath::Min(
+					ViewportSize.X * CesiumDISStyle::MainMenuContentWidthFraction,
+					CesiumDISStyle::MainMenuContentMaxWidth);
+			}
+			if (ViewportSize.Y > 0.f)
+			{
+				OutVerticalPadding = ViewportSize.Y * 0.07f;
+			}
+		}
+	}
+}
+
+void SCesiumDISMainMenu::Construct(const FArguments& InArgs)
+{
+	Settings = InArgs._InitialSettings;
+	bHasEnteredSimulation = InArgs._bHasEnteredSimulation;
+	OnConfirm = InArgs._OnConfirm;
+	ActiveCategory = ECesiumDISMainMenuCategory::Network;
+
+	float ContentWidth = CesiumDISStyle::MainMenuContentMaxWidth;
+	float VerticalPadding = 64.f;
+	CesiumDISMainMenuPrivate::ResolveLayoutMetrics(ContentWidth, VerticalPadding);
+
+	ChildSlot
+	[
+		SNew(SOverlay)
+
+		+ SOverlay::Slot()
+		.HAlign(HAlign_Fill)
+		.VAlign(VAlign_Fill)
+		[
+			SNew(SBackgroundBlur)
+			.BlurStrength(CesiumDISStyle::MainMenuBlurStrength)
+			[
+				SNew(SBorder)
+				.BorderImage(FCoreStyle::Get().GetBrush("WhiteBrush"))
+				.BorderBackgroundColor(CesiumDISStyle::MainMenuOverlay)
+				.Padding(0.f)
+			]
+		]
+
+		+ SOverlay::Slot()
+		.HAlign(HAlign_Center)
+		.VAlign(VAlign_Fill)
+		.Padding(FMargin(0.f, VerticalPadding, 0.f, VerticalPadding))
+		[
+			SNew(SBox)
+			.WidthOverride(ContentWidth)
+			[
+				SNew(SVerticalBox)
+
+				+ SVerticalBox::Slot()
+				.AutoHeight()
+				.Padding(FMargin(8.f, 0.f, 0.f, 6.f))
+				[
+					SNew(STextBlock)
+					.Text(FText::FromString(TEXT("CESIUM DIS")))
+					.ColorAndOpacity(CesiumDISStyle::MainMenuEyebrow)
+					.Font(FCoreStyle::GetDefaultFontStyle("Regular", 11))
+				]
+
+				+ SVerticalBox::Slot()
+				.AutoHeight()
+				.Padding(FMargin(4.f, 0.f, 0.f, 36.f))
+				[
+					SNew(STextBlock)
+					.Text(FText::FromString(TEXT("作战指挥")))
+					.ColorAndOpacity(CesiumDISStyle::MainMenuTitle)
+					.Font(FCoreStyle::GetDefaultFontStyle("Bold", 40))
+				]
+
+				+ SVerticalBox::Slot()
+				.AutoHeight()
+				.Padding(FMargin(0.f, 0.f, 0.f, 28.f))
+				[
+					BuildCategoryBar()
+				]
+
+				+ SVerticalBox::Slot()
+				.FillHeight(1.f)
+				.VAlign(VAlign_Top)
+				[
+					SNew(SOverlay)
+
+					+ SOverlay::Slot()
+					[
+						SNew(SBox)
+						.Visibility(this, &SCesiumDISMainMenu::GetListVisibility, ECesiumDISMainMenuCategory::Network)
+						[
+							BuildNetworkList()
+						]
+					]
+
+					+ SOverlay::Slot()
+					[
+						SNew(SBox)
+						.Visibility(this, &SCesiumDISMainMenu::GetListVisibility, ECesiumDISMainMenuCategory::Camera)
+						[
+							BuildCameraList()
+						]
+					]
+
+					+ SOverlay::Slot()
+					[
+						SNew(SBox)
+						.Visibility(this, &SCesiumDISMainMenu::GetListVisibility, ECesiumDISMainMenuCategory::Visual)
+						[
+							BuildVisualList()
+						]
+					]
+				]
+
+				+ SVerticalBox::Slot()
+				.AutoHeight()
+				.HAlign(HAlign_Left)
+				.Padding(FMargin(4.f, 40.f, 0.f, 0.f))
+				[
+					SNew(SButton)
+					.ButtonStyle(FCoreStyle::Get(), "NoBorder")
+					.ContentPadding(FMargin(0.f, 4.f))
+					.OnClicked(this, &SCesiumDISMainMenu::OnConfirmClicked)
+					.Cursor(EMouseCursor::Hand)
+					[
+						SNew(STextBlock)
+						.Text(this, &SCesiumDISMainMenu::GetConfirmText)
+						.ColorAndOpacity(CesiumDISStyle::MainMenuTitle)
+						.Font(FCoreStyle::GetDefaultFontStyle("Bold", 28))
+					]
+				]
+
+				+ SVerticalBox::Slot()
+				.AutoHeight()
+				.HAlign(HAlign_Left)
+				.Padding(FMargin(4.f, 14.f, 0.f, 0.f))
+				[
+					SNew(STextBlock)
+					.Text(FText::FromString(TEXT("ESC  关闭")))
+					.ColorAndOpacity(CesiumDISStyle::MainMenuHint)
+					.Font(FCoreStyle::GetDefaultFontStyle("Regular", 12))
+				]
+			]
+		]
+	];
+}
+
+void SCesiumDISMainMenu::SetHasEnteredSimulation(bool bEntered)
+{
+	bHasEnteredSimulation = bEntered;
+	Invalidate(EInvalidateWidgetReason::Paint);
+}
+
+TSharedRef<SWidget> SCesiumDISMainMenu::BuildCategoryBar()
+{
+	auto MakeCategoryButton = [this](const FText& Label, ECesiumDISMainMenuCategory Cat) -> TSharedRef<SWidget>
+	{
+		return SNew(SButton)
+			.ButtonStyle(FCoreStyle::Get(), "NoBorder")
+			.ContentPadding(FMargin(0.f, 4.f, 0.f, 8.f))
+			.OnClicked(this, &SCesiumDISMainMenu::OnCategoryClicked, Cat)
+			.Cursor(EMouseCursor::Hand)
+			[
+				SNew(SVerticalBox)
+
+				+ SVerticalBox::Slot()
+				.AutoHeight()
+				[
+					SNew(STextBlock)
+					.Text(Label)
+					.Font(FCoreStyle::GetDefaultFontStyle("Regular", 16))
+					.ColorAndOpacity_Lambda([this, Cat]()
+					{
+						return FSlateColor(ActiveCategory == Cat
+							? CesiumDISStyle::MainMenuCategoryOn
+							: CesiumDISStyle::MainMenuCategoryDim);
+					})
+				]
+
+				+ SVerticalBox::Slot()
+				.AutoHeight()
+				.Padding(FMargin(0.f, 8.f, 0.f, 0.f))
+				[
+					SNew(SBox)
+					.HeightOverride(1.f)
+					[
+						SNew(SBorder)
+						.BorderImage(FCoreStyle::Get().GetBrush("WhiteBrush"))
+						.BorderBackgroundColor_Lambda([this, Cat]()
+						{
+							return ActiveCategory == Cat
+								? CesiumDISStyle::Amber
+								: FLinearColor(0.f, 0.f, 0.f, 0.f);
+						})
+					]
+				]
+			];
+	};
+
+	return SNew(SHorizontalBox)
+
+		+ SHorizontalBox::Slot()
+		.AutoWidth()
+		.Padding(FMargin(0.f, 0.f, 48.f, 0.f))
+		[
+			MakeCategoryButton(FText::FromString(TEXT("网络接收")), ECesiumDISMainMenuCategory::Network)
+		]
+
+		+ SHorizontalBox::Slot()
+		.AutoWidth()
+		.Padding(FMargin(0.f, 0.f, 48.f, 0.f))
+		[
+			MakeCategoryButton(FText::FromString(TEXT("相机控制")), ECesiumDISMainMenuCategory::Camera)
+		]
+
+		+ SHorizontalBox::Slot()
+		.AutoWidth()
+		[
+			MakeCategoryButton(FText::FromString(TEXT("可视化")), ECesiumDISMainMenuCategory::Visual)
+		];
+}
+
+TSharedRef<SWidget> SCesiumDISMainMenu::BuildNetworkList()
+{
+	return SNew(SVerticalBox)
+
+		+ SVerticalBox::Slot().AutoHeight()
+		[
+			BuildSettingsRow(
+				FText::FromString(TEXT("监听地址")),
+				BuildEditableValue(ListenAddressEdit, Settings.ListenAddress))
+		]
+
+		+ SVerticalBox::Slot().AutoHeight()
+		[
+			BuildSettingsRow(
+				FText::FromString(TEXT("监听端口")),
+				BuildEditableValue(UDPPortEdit, FString::FromInt(Settings.UDPPort)))
+		]
+
+		+ SVerticalBox::Slot().AutoHeight()
+		[
+			BuildSettingsRow(
+				FText::FromString(TEXT("演习编号")),
+				BuildEditableValue(ExerciseIDEdit, FString::FromInt(Settings.ExerciseID)))
+		]
+
+		+ SVerticalBox::Slot().AutoHeight()
+		[
+			BuildSettingsRow(
+				FText::FromString(TEXT("实体超时")),
+				BuildEditableValue(TimeoutEdit, FString::SanitizeFloat(Settings.EntityTimeoutSeconds)))
+		];
+}
+
+TSharedRef<SWidget> SCesiumDISMainMenu::BuildCameraList()
+{
+	return SNew(SVerticalBox)
+
+		+ SVerticalBox::Slot().AutoHeight()
+		[
+			BuildSettingsRow(
+				FText::FromString(TEXT("环绕旋转灵敏度")),
+				BuildEditableValue(OrbitEdit, FString::SanitizeFloat(Settings.OrbitSensitivity)))
+		]
+
+		+ SVerticalBox::Slot().AutoHeight()
+		[
+			BuildSettingsRow(
+				FText::FromString(TEXT("缩放灵敏度")),
+				BuildEditableValue(ZoomEdit, FString::SanitizeFloat(Settings.ZoomSensitivity)))
+		];
+}
+
+TSharedRef<SWidget> SCesiumDISMainMenu::BuildVisualList()
+{
+	const TSharedRef<SWidget> IconsValue =
+		SNew(STextBlock)
+		.Justification(ETextJustify::Right)
+		.MinDesiredWidth(140.f)
+		.Font(FCoreStyle::GetDefaultFontStyle("Regular", 16))
+		.ColorAndOpacity(CesiumDISStyle::MainMenuValue)
+		.Text_Lambda([this]()
+		{
+			return FText::FromString(Settings.bShowIcons
+				? TEXT("开启  ›")
+				: TEXT("关闭  ›"));
+		});
+
+	const TSharedRef<SWidget> MovementValue =
+		SNew(STextBlock)
+		.Justification(ETextJustify::Right)
+		.MinDesiredWidth(140.f)
+		.Font(FCoreStyle::GetDefaultFontStyle("Regular", 16))
+		.ColorAndOpacity(CesiumDISStyle::MainMenuValue)
+		.Text_Lambda([this]()
+		{
+			return FText::FromString(
+				FCesiumDISMainMenuSettings::MovementModeDisplayText(Settings.MovementMode) + TEXT("  ›"));
+		});
+
+	return SNew(SVerticalBox)
+
+		+ SVerticalBox::Slot().AutoHeight()
+		[
+			SNew(SButton)
+			.ButtonStyle(FCoreStyle::Get(), "NoBorder")
+			.ContentPadding(FMargin(20.f, 18.f))
+			.OnClicked(this, &SCesiumDISMainMenu::OnToggleIcons)
+			.Cursor(EMouseCursor::Hand)
+			[
+				SNew(SHorizontalBox)
+
+				+ SHorizontalBox::Slot()
+				.FillWidth(1.f)
+				.VAlign(VAlign_Center)
+				[
+					SNew(STextBlock)
+					.Text(FText::FromString(TEXT("远距显示图标")))
+					.ColorAndOpacity(CesiumDISStyle::DimText)
+					.Font(FCoreStyle::GetDefaultFontStyle("Regular", 16))
+				]
+
+				+ SHorizontalBox::Slot()
+				.AutoWidth()
+				.VAlign(VAlign_Center)
+				[
+					IconsValue
+				]
+			]
+		]
+
+		+ SVerticalBox::Slot().AutoHeight()
+		[
+			BuildSettingsRow(
+				FText::FromString(TEXT("图标切换距离")),
+				BuildEditableValue(IconDistanceEdit, FString::SanitizeFloat(Settings.IconDistanceThresholdMeters)))
+		]
+
+		+ SVerticalBox::Slot().AutoHeight()
+		[
+			SNew(SButton)
+			.ButtonStyle(FCoreStyle::Get(), "NoBorder")
+			.ContentPadding(FMargin(20.f, 18.f))
+			.OnClicked(this, &SCesiumDISMainMenu::OnCycleMovement)
+			.Cursor(EMouseCursor::Hand)
+			[
+				SNew(SHorizontalBox)
+
+				+ SHorizontalBox::Slot()
+				.FillWidth(1.f)
+				.VAlign(VAlign_Center)
+				[
+					SNew(STextBlock)
+					.Text(FText::FromString(TEXT("运动模式")))
+					.ColorAndOpacity(CesiumDISStyle::DimText)
+					.Font(FCoreStyle::GetDefaultFontStyle("Regular", 16))
+				]
+
+				+ SHorizontalBox::Slot()
+				.AutoWidth()
+				.VAlign(VAlign_Center)
+				[
+					MovementValue
+				]
+			]
+		];
+}
+
+TSharedRef<SWidget> SCesiumDISMainMenu::BuildSettingsRow(const FText& Label, TSharedRef<SWidget> Right)
+{
+	return SNew(SButton)
+		.ButtonStyle(FCoreStyle::Get(), "NoBorder")
+		.ContentPadding(FMargin(20.f, 18.f))
+		.Cursor(EMouseCursor::Default)
+		[
+			SNew(SHorizontalBox)
+
+			+ SHorizontalBox::Slot()
+			.FillWidth(1.f)
+			.VAlign(VAlign_Center)
+			[
+				SNew(STextBlock)
+				.Text(Label)
+				.ColorAndOpacity(CesiumDISStyle::DimText)
+				.Font(FCoreStyle::GetDefaultFontStyle("Regular", 16))
+			]
+
+			+ SHorizontalBox::Slot()
+			.AutoWidth()
+			.VAlign(VAlign_Center)
+			[
+				Right
+			]
+		];
+}
+
+TSharedRef<SWidget> SCesiumDISMainMenu::BuildEditableValue(TSharedPtr<SEditableText>& OutBox, const FString& Initial)
+{
+	return SAssignNew(OutBox, SEditableText)
+		.Text(FText::FromString(Initial))
+		.ColorAndOpacity(CesiumDISStyle::MainMenuValue)
+		.Font(FCoreStyle::GetDefaultFontStyle("Regular", 16))
+		.Justification(ETextJustify::Right)
+		.MinDesiredWidth(140.f)
+		.SelectAllTextWhenFocused(true);
+}
+
+FReply SCesiumDISMainMenu::OnCategoryClicked(ECesiumDISMainMenuCategory Cat)
+{
+	ActiveCategory = Cat;
+	Invalidate(EInvalidateWidgetReason::Layout | EInvalidateWidgetReason::Paint);
+	return FReply::Handled();
+}
+
+FReply SCesiumDISMainMenu::OnToggleIcons()
+{
+	Settings.bShowIcons = !Settings.bShowIcons;
+	Invalidate(EInvalidateWidgetReason::Paint);
+	return FReply::Handled();
+}
+
+FReply SCesiumDISMainMenu::OnCycleMovement()
+{
+	Settings.MovementMode = FCesiumDISMainMenuSettings::CycleMovementMode(Settings.MovementMode);
+	Invalidate(EInvalidateWidgetReason::Paint);
+	return FReply::Handled();
+}
+
+FReply SCesiumDISMainMenu::OnConfirmClicked()
+{
+	if (ListenAddressEdit.IsValid())
+	{
+		Settings.ListenAddress = ListenAddressEdit->GetText().ToString();
+	}
+	if (UDPPortEdit.IsValid())
+	{
+		Settings.UDPPort = FCString::Atoi(*UDPPortEdit->GetText().ToString());
+	}
+	if (ExerciseIDEdit.IsValid())
+	{
+		Settings.ExerciseID = FCString::Atoi(*ExerciseIDEdit->GetText().ToString());
+	}
+	if (TimeoutEdit.IsValid())
+	{
+		Settings.EntityTimeoutSeconds = FCString::Atof(*TimeoutEdit->GetText().ToString());
+	}
+	if (OrbitEdit.IsValid())
+	{
+		Settings.OrbitSensitivity = FCString::Atof(*OrbitEdit->GetText().ToString());
+	}
+	if (ZoomEdit.IsValid())
+	{
+		Settings.ZoomSensitivity = FCString::Atof(*ZoomEdit->GetText().ToString());
+	}
+	if (IconDistanceEdit.IsValid())
+	{
+		Settings.IconDistanceThresholdMeters = FCString::Atof(*IconDistanceEdit->GetText().ToString());
+	}
+
+	Settings.Sanitize();
+	OnConfirm.ExecuteIfBound(Settings);
+	return FReply::Handled();
+}
+
+FText SCesiumDISMainMenu::GetConfirmText() const
+{
+	return FText::FromString(bHasEnteredSimulation
+		? TEXT("返回仿真 →")
+		: TEXT("进入仿真 →"));
+}
+
+EVisibility SCesiumDISMainMenu::GetListVisibility(ECesiumDISMainMenuCategory Cat) const
+{
+	return ActiveCategory == Cat ? EVisibility::Visible : EVisibility::Collapsed;
+}

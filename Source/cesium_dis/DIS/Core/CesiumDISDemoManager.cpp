@@ -620,7 +620,7 @@ bool ACesiumDISDemoManager::StartListening()
 {
 	if (!NetworkSubsystem)
 	{
-		SetWarning(TEXT("Cesium DIS network subsystem is unavailable"));
+		SetWarning(TEXT("Cesium DIS 网络子系统不可用"));
 		return false;
 	}
 
@@ -834,6 +834,26 @@ void ACesiumDISDemoManager::HandleMainMenuConfirm(const FCesiumDISMainMenuSettin
 	{
 		if (!StartListening())
 		{
+			if (MainMenuWidget.IsValid())
+			{
+				FString DisplayWarning = TEXT("监听失败，请检查地址与端口");
+				if (!LastWarning.IsEmpty())
+				{
+					if (LastWarning.Contains(TEXT("Failed to listen")))
+					{
+						DisplayWarning = FString::Printf(TEXT("监听失败：无法在 %s:%d 上启动"), *ListenAddress, UDPPort);
+					}
+					else if (LastWarning.Contains(TEXT("unavailable")) || LastWarning.Contains(TEXT("不可用")))
+					{
+						DisplayWarning = TEXT("监听失败：网络子系统不可用");
+					}
+					else
+					{
+						DisplayWarning = FString::Printf(TEXT("监听失败：%s"), *LastWarning);
+					}
+				}
+				MainMenuWidget->SetWarningText(DisplayWarning);
+			}
 			return;
 		}
 	}

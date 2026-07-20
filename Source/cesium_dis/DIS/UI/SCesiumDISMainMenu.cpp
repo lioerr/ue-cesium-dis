@@ -15,6 +15,46 @@
 
 namespace CesiumDISMainMenuPrivate
 {
+	/** Fullscreen shell that consumes mouse input so glass/empty areas cannot reach Cesium. */
+	class SMainMenuInputBlocker : public SBorder
+	{
+	public:
+		SLATE_BEGIN_ARGS(SMainMenuInputBlocker) {}
+			SLATE_DEFAULT_SLOT(FArguments, Content)
+		SLATE_END_ARGS()
+
+		void Construct(const FArguments& InArgs)
+		{
+			SBorder::Construct(
+				SBorder::FArguments()
+				.BorderImage(FCoreStyle::Get().GetBrush("NoBrush"))
+				.Padding(0.f)
+				[
+					InArgs._Content.Widget
+				]);
+		}
+
+		virtual FReply OnMouseButtonDown(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override
+		{
+			return FReply::Handled();
+		}
+
+		virtual FReply OnMouseButtonUp(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override
+		{
+			return FReply::Handled();
+		}
+
+		virtual FReply OnMouseMove(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override
+		{
+			return FReply::Handled();
+		}
+
+		virtual FReply OnMouseWheel(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override
+		{
+			return FReply::Handled();
+		}
+	};
+
 	enum class ECorner
 	{
 		TopLeft,
@@ -129,152 +169,168 @@ void SCesiumDISMainMenu::Construct(const FArguments& InArgs)
 	.HAlign(HAlign_Fill)
 	.VAlign(VAlign_Fill)
 	[
-		SNew(SOverlay)
-
-		+ SOverlay::Slot()
-		.HAlign(HAlign_Fill)
-		.VAlign(VAlign_Fill)
+		SNew(CesiumDISMainMenuPrivate::SMainMenuInputBlocker)
 		[
-			SNew(SBackgroundBlur)
-			.BlurStrength(CesiumDISStyle::MainMenuBlurStrength)
+			SNew(SOverlay)
+
+			+ SOverlay::Slot()
+			.HAlign(HAlign_Fill)
+			.VAlign(VAlign_Fill)
 			[
-				SNew(SBorder)
-				.BorderImage(FCoreStyle::Get().GetBrush("WhiteBrush"))
-				.BorderBackgroundColor(CesiumDISStyle::MainMenuOverlay)
-				.Padding(0.f)
+				SNew(SBackgroundBlur)
+				.BlurStrength(CesiumDISStyle::MainMenuBlurStrength)
+				[
+					SNew(SBorder)
+					.BorderImage(FCoreStyle::Get().GetBrush("WhiteBrush"))
+					.BorderBackgroundColor(CesiumDISStyle::MainMenuOverlay)
+					.Padding(0.f)
+				]
 			]
-		]
 
-		+ SOverlay::Slot()
-		.HAlign(HAlign_Left)
-		.VAlign(VAlign_Top)
-		.Padding(FMargin(36.f))
-		[
-			CesiumDISMainMenuPrivate::MakeCornerOrnament(CesiumDISMainMenuPrivate::ECorner::TopLeft)
-		]
-
-		+ SOverlay::Slot()
-		.HAlign(HAlign_Right)
-		.VAlign(VAlign_Top)
-		.Padding(FMargin(36.f))
-		[
-			CesiumDISMainMenuPrivate::MakeCornerOrnament(CesiumDISMainMenuPrivate::ECorner::TopRight)
-		]
-
-		+ SOverlay::Slot()
-		.HAlign(HAlign_Left)
-		.VAlign(VAlign_Bottom)
-		.Padding(FMargin(36.f))
-		[
-			CesiumDISMainMenuPrivate::MakeCornerOrnament(CesiumDISMainMenuPrivate::ECorner::BottomLeft)
-		]
-
-		+ SOverlay::Slot()
-		.HAlign(HAlign_Right)
-		.VAlign(VAlign_Bottom)
-		.Padding(FMargin(36.f))
-		[
-			CesiumDISMainMenuPrivate::MakeCornerOrnament(CesiumDISMainMenuPrivate::ECorner::BottomRight)
-		]
-
-		+ SOverlay::Slot()
-		.HAlign(HAlign_Center)
-		.VAlign(VAlign_Fill)
-		.Padding(FMargin(0.f, VerticalPadding, 0.f, VerticalPadding))
-		[
-			SNew(SBox)
-			.WidthOverride(ContentWidth)
+			+ SOverlay::Slot()
+			.HAlign(HAlign_Left)
+			.VAlign(VAlign_Top)
+			.Padding(FMargin(36.f))
 			[
-				SNew(SVerticalBox)
+				CesiumDISMainMenuPrivate::MakeCornerOrnament(CesiumDISMainMenuPrivate::ECorner::TopLeft)
+			]
 
-				+ SVerticalBox::Slot()
-				.AutoHeight()
-				.Padding(FMargin(8.f, 0.f, 0.f, 8.f))
+			+ SOverlay::Slot()
+			.HAlign(HAlign_Right)
+			.VAlign(VAlign_Top)
+			.Padding(FMargin(36.f))
+			[
+				CesiumDISMainMenuPrivate::MakeCornerOrnament(CesiumDISMainMenuPrivate::ECorner::TopRight)
+			]
+
+			+ SOverlay::Slot()
+			.HAlign(HAlign_Left)
+			.VAlign(VAlign_Bottom)
+			.Padding(FMargin(36.f))
+			[
+				CesiumDISMainMenuPrivate::MakeCornerOrnament(CesiumDISMainMenuPrivate::ECorner::BottomLeft)
+			]
+
+			+ SOverlay::Slot()
+			.HAlign(HAlign_Right)
+			.VAlign(VAlign_Bottom)
+			.Padding(FMargin(36.f))
+			[
+				CesiumDISMainMenuPrivate::MakeCornerOrnament(CesiumDISMainMenuPrivate::ECorner::BottomRight)
+			]
+
+			+ SOverlay::Slot()
+			.HAlign(HAlign_Center)
+			.VAlign(VAlign_Fill)
+			.Padding(FMargin(0.f, VerticalPadding, 0.f, VerticalPadding))
+			[
+				SNew(SBox)
+				.WidthOverride(ContentWidth)
 				[
-					SNew(STextBlock)
-					.Text(FText::FromString(TEXT("CESIUM DIS")))
-					.ColorAndOpacity(CesiumDISStyle::MainMenuEyebrow)
-					.Font(FCoreStyle::GetDefaultFontStyle("Regular", 11))
-				]
+					SNew(SVerticalBox)
 
-				+ SVerticalBox::Slot()
-				.AutoHeight()
-				.Padding(FMargin(4.f, 0.f, 0.f, 48.f))
-				[
-					SNew(STextBlock)
-					.Text(FText::FromString(TEXT("作战指挥")))
-					.ColorAndOpacity(CesiumDISStyle::MainMenuTitle)
-					.Font(FCoreStyle::GetDefaultFontStyle("Bold", 42))
-				]
-
-				+ SVerticalBox::Slot()
-				.AutoHeight()
-				.Padding(FMargin(0.f, 0.f, 0.f, 40.f))
-				[
-					BuildCategoryBar()
-				]
-
-				+ SVerticalBox::Slot()
-				.FillHeight(1.f)
-				.VAlign(VAlign_Top)
-				[
-					SNew(SOverlay)
-
-					+ SOverlay::Slot()
-					[
-						SNew(SBox)
-						.Visibility(this, &SCesiumDISMainMenu::GetListVisibility, ECesiumDISMainMenuCategory::Network)
-						[
-							BuildNetworkList()
-						]
-					]
-
-					+ SOverlay::Slot()
-					[
-						SNew(SBox)
-						.Visibility(this, &SCesiumDISMainMenu::GetListVisibility, ECesiumDISMainMenuCategory::Camera)
-						[
-							BuildCameraList()
-						]
-					]
-
-					+ SOverlay::Slot()
-					[
-						SNew(SBox)
-						.Visibility(this, &SCesiumDISMainMenu::GetListVisibility, ECesiumDISMainMenuCategory::Visual)
-						[
-							BuildVisualList()
-						]
-					]
-				]
-
-				+ SVerticalBox::Slot()
-				.AutoHeight()
-				.HAlign(HAlign_Left)
-				.Padding(FMargin(4.f, 48.f, 0.f, 0.f))
-				[
-					SNew(SButton)
-					.ButtonStyle(FCoreStyle::Get(), "NoBorder")
-					.ContentPadding(FMargin(0.f, 4.f))
-					.OnClicked(this, &SCesiumDISMainMenu::OnConfirmClicked)
-					.Cursor(EMouseCursor::Hand)
+					+ SVerticalBox::Slot()
+					.AutoHeight()
+					.Padding(FMargin(8.f, 0.f, 0.f, 8.f))
 					[
 						SNew(STextBlock)
-						.Text(this, &SCesiumDISMainMenu::GetConfirmText)
-						.ColorAndOpacity(CesiumDISStyle::MainMenuTitle)
-						.Font(FCoreStyle::GetDefaultFontStyle("Bold", 28))
+						.Text(FText::FromString(TEXT("CESIUM DIS")))
+						.ColorAndOpacity(CesiumDISStyle::MainMenuEyebrow)
+						.Font(FCoreStyle::GetDefaultFontStyle("Regular", 11))
 					]
-				]
 
-				+ SVerticalBox::Slot()
-				.AutoHeight()
-				.HAlign(HAlign_Left)
-				.Padding(FMargin(4.f, 14.f, 0.f, 0.f))
-				[
-					SNew(STextBlock)
-					.Text(FText::FromString(TEXT("ESC  关闭")))
-					.ColorAndOpacity(CesiumDISStyle::MainMenuHint)
-					.Font(FCoreStyle::GetDefaultFontStyle("Regular", 12))
+					+ SVerticalBox::Slot()
+					.AutoHeight()
+					.Padding(FMargin(4.f, 0.f, 0.f, 48.f))
+					[
+						SNew(STextBlock)
+						.Text(FText::FromString(TEXT("作战指挥")))
+						.ColorAndOpacity(CesiumDISStyle::MainMenuTitle)
+						.Font(FCoreStyle::GetDefaultFontStyle("Bold", 42))
+					]
+
+					+ SVerticalBox::Slot()
+					.AutoHeight()
+					.Padding(FMargin(0.f, 0.f, 0.f, 40.f))
+					[
+						BuildCategoryBar()
+					]
+
+					+ SVerticalBox::Slot()
+					.FillHeight(1.f)
+					.VAlign(VAlign_Top)
+					[
+						SNew(SOverlay)
+
+						+ SOverlay::Slot()
+						[
+							SNew(SBox)
+							.Visibility(this, &SCesiumDISMainMenu::GetListVisibility, ECesiumDISMainMenuCategory::Network)
+							[
+								BuildNetworkList()
+							]
+						]
+
+						+ SOverlay::Slot()
+						[
+							SNew(SBox)
+							.Visibility(this, &SCesiumDISMainMenu::GetListVisibility, ECesiumDISMainMenuCategory::Camera)
+							[
+								BuildCameraList()
+							]
+						]
+
+						+ SOverlay::Slot()
+						[
+							SNew(SBox)
+							.Visibility(this, &SCesiumDISMainMenu::GetListVisibility, ECesiumDISMainMenuCategory::Visual)
+							[
+								BuildVisualList()
+							]
+						]
+					]
+
+					+ SVerticalBox::Slot()
+					.AutoHeight()
+					.HAlign(HAlign_Left)
+					.Padding(FMargin(4.f, 48.f, 0.f, 0.f))
+					[
+						SNew(SButton)
+						.ButtonStyle(FCoreStyle::Get(), "NoBorder")
+						.ContentPadding(FMargin(0.f, 4.f))
+						.OnClicked(this, &SCesiumDISMainMenu::OnConfirmClicked)
+						.Cursor(EMouseCursor::Hand)
+						[
+							SNew(STextBlock)
+							.Text(this, &SCesiumDISMainMenu::GetConfirmText)
+							.ColorAndOpacity(CesiumDISStyle::MainMenuTitle)
+							.Font(FCoreStyle::GetDefaultFontStyle("Bold", 28))
+						]
+					]
+
+					+ SVerticalBox::Slot()
+					.AutoHeight()
+					.HAlign(HAlign_Left)
+					.Padding(FMargin(4.f, 12.f, 0.f, 0.f))
+					[
+						SNew(STextBlock)
+						.Text(this, &SCesiumDISMainMenu::GetWarningText)
+						.Visibility(this, &SCesiumDISMainMenu::GetWarningVisibility)
+						.ColorAndOpacity(CesiumDISStyle::WarningRed)
+						.Font(FCoreStyle::GetDefaultFontStyle("Regular", 14))
+						.AutoWrapText(true)
+					]
+
+					+ SVerticalBox::Slot()
+					.AutoHeight()
+					.HAlign(HAlign_Left)
+					.Padding(FMargin(4.f, 14.f, 0.f, 0.f))
+					[
+						SNew(STextBlock)
+						.Text(FText::FromString(TEXT("ESC  关闭")))
+						.ColorAndOpacity(CesiumDISStyle::MainMenuHint)
+						.Font(FCoreStyle::GetDefaultFontStyle("Regular", 12))
+					]
 				]
 			]
 		]
@@ -285,6 +341,12 @@ void SCesiumDISMainMenu::SetHasEnteredSimulation(bool bEntered)
 {
 	bHasEnteredSimulation = bEntered;
 	Invalidate(EInvalidateWidgetReason::Paint);
+}
+
+void SCesiumDISMainMenu::SetWarningText(const FString& InWarning)
+{
+	WarningText = InWarning;
+	Invalidate(EInvalidateWidgetReason::Layout | EInvalidateWidgetReason::Paint);
 }
 
 TSharedRef<SWidget> SCesiumDISMainMenu::BuildCategoryBar()
@@ -593,7 +655,17 @@ FText SCesiumDISMainMenu::GetConfirmText() const
 		: TEXT("进入仿真 →"));
 }
 
+FText SCesiumDISMainMenu::GetWarningText() const
+{
+	return FText::FromString(WarningText);
+}
+
 EVisibility SCesiumDISMainMenu::GetListVisibility(ECesiumDISMainMenuCategory Cat) const
 {
 	return ActiveCategory == Cat ? EVisibility::Visible : EVisibility::Collapsed;
+}
+
+EVisibility SCesiumDISMainMenu::GetWarningVisibility() const
+{
+	return WarningText.IsEmpty() ? EVisibility::Collapsed : EVisibility::Visible;
 }

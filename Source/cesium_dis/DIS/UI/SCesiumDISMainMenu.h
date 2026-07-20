@@ -19,6 +19,7 @@ public:
 
 	void Construct(const FArguments& InArgs);
 	void SetHasEnteredSimulation(bool bEntered);
+	void SetWarningText(const FString& InWarning);
 	FCesiumDISMainMenuSettings GetSettings() const { return Settings; }
 
 private:
@@ -33,12 +34,15 @@ private:
 	FReply OnCycleMovement();
 	FReply OnConfirmClicked();
 	FText GetConfirmText() const;
+	FText GetWarningText() const;
 	EVisibility GetListVisibility(ECesiumDISMainMenuCategory Cat) const;
+	EVisibility GetWarningVisibility() const;
 
 	FCesiumDISMainMenuSettings Settings;
 	bool bHasEnteredSimulation = false;
 	ECesiumDISMainMenuCategory ActiveCategory = ECesiumDISMainMenuCategory::Network;
 	FOnCesiumDISMainMenuConfirm OnConfirm;
+	FString WarningText;
 
 	TSharedPtr<SEditableText> ListenAddressEdit;
 	TSharedPtr<SEditableText> UDPPortEdit;

@@ -17,6 +17,7 @@ class ADISGameManager;
 class UDISClassEnumMappings;
 class UPDUProcessor;
 class SWidget;
+class SCesiumDISMainMenu;
 class ITableRow;
 class STableViewBase;
 
@@ -144,7 +145,7 @@ private:
 	UPROPERTY(Transient)
 	TMap<FEntityID, TObjectPtr<ACesiumDISEntityActor>> EntityActors;
 
-	TSharedPtr<SWidget> MainMenuWidget;
+	TSharedPtr<SCesiumDISMainMenu> MainMenuWidget;
 	TSharedPtr<SWidget> StatusPanelWidget;
 	TSharedPtr<SWidget> EntitiesPanelWidget;
 	TSharedPtr<SWidget> SelectedEntityPanelWidget;

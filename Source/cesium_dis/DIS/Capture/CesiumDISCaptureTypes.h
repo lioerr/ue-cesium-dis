@@ -31,7 +31,9 @@ struct FCesiumDISCaptureRequest
 	double Lat = 0.0;
 	double Lon = 0.0;
 	double Alt = 0.0;
-	FQuat Quat = FQuat::Identity; // camera-local (UE: +X fwd, +Y right, +Z up) relative to ENU
+	// Camera-local (UE: +X fwd, +Y right, +Z up) relative to ENU.
+	// JSON quat order is w,x,y,z; FQuat ctor is (X, Y, Z, W).
+	FQuat Quat = FQuat::Identity;
 
 	bool bHasWidth = false;
 	bool bHasHeight = false;

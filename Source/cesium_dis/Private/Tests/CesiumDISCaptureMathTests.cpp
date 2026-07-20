@@ -59,8 +59,45 @@ bool FCesiumDISCaptureEnuToEsuTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("North → South"), EsuY.Equals(FVector(0, -1, 0), 1e-4f));
 	TestTrue(TEXT("East unchanged"), FCesiumDISCaptureMath::EnuVectorToEsu(FVector(1, 0, 0)).Equals(FVector(1, 0, 0), 1e-4f));
 	TestTrue(TEXT("Up unchanged"), FCesiumDISCaptureMath::EnuVectorToEsu(FVector(0, 0, 1)).Equals(FVector(0, 0, 1), 1e-4f));
-	(void)Esu;
-	(void)Mapped;
+	TestTrue(TEXT("Rotator maps North to South"), Mapped.Equals(FVector(0, -1, 0), 1e-4f));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FCesiumDISCaptureParseFormatTest,
+	"cesium_dis.DIS.Capture.ParseFormat",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FCesiumDISCaptureParseFormatTest::RunTest(const FString& Parameters)
+{
+	ECesiumDISCaptureImageFormat Format = ECesiumDISCaptureImageFormat::Png;
+	TestTrue(TEXT("Parse png"), FCesiumDISCaptureMath::ParseFormat(TEXT("png"), Format));
+	TestEqual(TEXT("PNG enum"), static_cast<int32>(Format), static_cast<int32>(ECesiumDISCaptureImageFormat::Png));
+	TestTrue(TEXT("Parse jpg"), FCesiumDISCaptureMath::ParseFormat(TEXT("jpg"), Format));
+	TestEqual(TEXT("JPEG enum"), static_cast<int32>(Format), static_cast<int32>(ECesiumDISCaptureImageFormat::Jpeg));
+	TestFalse(TEXT("Reject unknown"), FCesiumDISCaptureMath::ParseFormat(TEXT("webp"), Format));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FCesiumDISCaptureMergeDefaultsMissingFieldTest,
+	"cesium_dis.DIS.Capture.MergeDefaultsMissingField",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FCesiumDISCaptureMergeDefaultsMissingFieldTest::RunTest(const FString& Parameters)
+{
+	FCesiumDISCaptureRequest Partial;
+	Partial.bHasLat = true;
+	Partial.Lat = 10.0;
+	Partial.bHasLon = true;
+	Partial.Lon = 20.0;
+	Partial.bHasAlt = true;
+	Partial.Alt = 30.0;
+
+	FString Error;
+	FCesiumDISCaptureRequest Merged;
+	TestFalse(TEXT("Missing quat rejected"), FCesiumDISCaptureMath::MergeWithDefaults(Partial, Merged, Error));
+	TestEqual(TEXT("Error message"), Error, TEXT("missing lat/lon/alt/quat"));
 	return true;
 }
 

@@ -28,7 +28,10 @@ public class cesium_dis : ModuleRules
 			"DISRuntime",
 			"GeoReferencing",
 			"ProceduralMeshComponent",
-			"Niagara"
+			"Niagara",
+			"HTTPServer",
+			"ImageWrapper",
+			"RenderCore"
 		});
 
 		PrivateDependencyModuleNames.AddRange(new string[] {  });

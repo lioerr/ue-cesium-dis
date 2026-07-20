@@ -28,4 +28,18 @@ bool FCesiumDISVisualizationSettingsDefaultsTest::RunTest(const FString& Paramet
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FCesiumDISCaptureHttpSettingsDefaultsTest,
+	"cesium_dis.DIS.Settings.CaptureHttpDefaults",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FCesiumDISCaptureHttpSettingsDefaultsTest::RunTest(const FString& Parameters)
+{
+	const UCesiumDISSettings* Settings = GetDefault<UCesiumDISSettings>();
+	TestTrue(TEXT("Capture HTTP enabled"), Settings->CaptureHttp.bEnableCaptureHttp);
+	TestEqual(TEXT("Default port"), Settings->CaptureHttp.Port, 8787);
+	TestTrue(TEXT("Localhost only"), Settings->CaptureHttp.bBindLocalhostOnly);
+	return true;
+}
+
 #endif

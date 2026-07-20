@@ -53,6 +53,21 @@ struct FCesiumDISCameraSettings
 	float ZoomSensitivity = 500.0f;
 };
 
+USTRUCT(BlueprintType)
+struct FCesiumDISCaptureHttpSettings
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditAnywhere, Config, BlueprintReadWrite, Category = "Cesium DIS|Capture HTTP")
+	bool bEnableCaptureHttp = true;
+
+	UPROPERTY(EditAnywhere, Config, BlueprintReadWrite, Category = "Cesium DIS|Capture HTTP", meta = (ClampMin = "1024", ClampMax = "65535"))
+	int32 Port = 8787;
+
+	UPROPERTY(EditAnywhere, Config, BlueprintReadWrite, Category = "Cesium DIS|Capture HTTP")
+	bool bBindLocalhostOnly = true;
+};
+
 UCLASS(Config = Game, DefaultConfig, BlueprintType, meta = (DisplayName = "Cesium DIS"))
 class CESIUM_DIS_API UCesiumDISSettings : public UDeveloperSettings
 {
@@ -73,4 +88,7 @@ public:
 
 	UPROPERTY(EditAnywhere, Config, BlueprintReadOnly, Category = "Cesium DIS|Camera")
 	FCesiumDISCameraSettings Camera;
+
+	UPROPERTY(EditAnywhere, Config, BlueprintReadOnly, Category = "Cesium DIS|Capture HTTP")
+	FCesiumDISCaptureHttpSettings CaptureHttp;
 };

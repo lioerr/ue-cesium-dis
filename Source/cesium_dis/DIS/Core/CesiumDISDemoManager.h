@@ -3,6 +3,7 @@
 #include "CoreMinimal.h"
 #include "GameFramework/Actor.h"
 #include "CesiumDISEntityHudData.h"
+#include "CesiumDISMainMenuTypes.h"
 #include "CesiumDISStatusTypes.h"
 #include "CesiumDISVisualProfile.h"
 #include "PDUMasterInclude.h"
@@ -15,7 +16,6 @@ class UCesiumDISNetworkSubsystem;
 class ADISGameManager;
 class UDISClassEnumMappings;
 class UPDUProcessor;
-class SEditableTextBox;
 class SWidget;
 class ITableRow;
 class STableViewBase;
@@ -96,12 +96,16 @@ public:
 	bool bShowStatusPanel = true;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Cesium DIS|UI")
-	bool bShowOptionsPanelOnBeginPlay = true;
+	bool bShowMainMenuOnBeginPlay = true;
 
 private:
 	void SetWarning(const FString& Warning);
-	void CreateOptionsPanel();
-	void DestroyOptionsPanel();
+	void ShowMainMenu();
+	void HideMainMenu();
+	void HandleMainMenuConfirm(const FCesiumDISMainMenuSettings& InSettings);
+	void HandleToggleMainMenu();
+	void EnsureCombatHudCreated();
+	FCesiumDISMainMenuSettings MakeMainMenuSettings() const;
 	void CreateStatusPanel();
 	void DestroyStatusPanel();
 	void CreateEntitiesPanel();
@@ -109,27 +113,19 @@ private:
 	void EnableUiInputMode();
 	void RestoreGameInputMode();
 	void ApplyGameAndUIInputMode();
-	void ClampSensitivityFromTextBox(const TSharedPtr<SEditableTextBox>& TextBox, float& OutValue, float Min, float Max);
 	void BindKeyboardShortcuts();
 	void HandleFreeViewShortcut();
 	void HandleNextDirectViewShortcut();
-	void HandleToggleOptionsShortcut();
 	void HandleFocusShortcut();
 	FCesiumDISEntityHudData GetSelectedEntityHudData() const;
 	FString ResolveMappedClassName(const FEntityType& EntityType) const;
 	void ApplyMovementModeToEntities();
-	FReply HandleStartCaptureClicked();
-	FReply HandleStopCaptureClicked();
-	FReply HandleRestartCaptureClicked();
-	FReply HandleClearEntitiesClicked();
 	FReply HandleSelectNextEntityClicked();
 	FReply HandleFreeViewClicked();
 	FReply HandleFocusSelectedEntityClicked();
 	FReply HandleDeselectEntityClicked();
-	FReply HandleCycleMovementModeClicked();
-	FReply HandleHideOptionsClicked();
-	void ApplyOptionsPanelValues();
 	void ApplySensitivityValues();
+	void ApplyVisualizationSettingsToEntities();
 
 	UPROPERTY(Transient)
 	TObjectPtr<UPDUProcessor> PduProcessor = nullptr;
@@ -146,16 +142,10 @@ private:
 	UPROPERTY(Transient)
 	TMap<FEntityID, TObjectPtr<ACesiumDISEntityActor>> EntityActors;
 
-	TSharedPtr<SWidget> OptionsPanelWidget;
+	TSharedPtr<SWidget> MainMenuWidget;
 	TSharedPtr<SWidget> StatusPanelWidget;
 	TSharedPtr<SWidget> EntitiesPanelWidget;
 	TSharedPtr<SWidget> SelectedEntityPanelWidget;
-	TSharedPtr<SEditableTextBox> ListenAddressTextBox;
-	TSharedPtr<SEditableTextBox> UDPPortTextBox;
-	TSharedPtr<SEditableTextBox> ExerciseIDTextBox;
-	TSharedPtr<SEditableTextBox> EntityTimeoutTextBox;
-	TSharedPtr<SEditableTextBox> OrbitSensitivityTextBox;
-	TSharedPtr<SEditableTextBox> ZoomSensitivityTextBox;
 
 	TArray<TSharedPtr<FEntityListItemData>> EntityListItems;
 	TSharedPtr<SListView<TSharedPtr<FEntityListItemData>>> EntityListViewWidget;
@@ -171,7 +161,34 @@ private:
 	void ShowSelectedEntityPanel();
 	void HideSelectedEntityPanel();
 
+	/** Turn off Cesium tileset physics meshes (coarse LODs block free flight). */
+	void DisableTilesetPhysicsMeshes();
+
+	/** Make the possessed DynamicPawn ignore world collision and use manual speed. */
+	void ConfigureFreeFlightPawn(APawn* Pawn);
+
+	/** Apply WASDQE by teleporting the pawn with no collision sweep. */
+	void ApplyManualFreeFlightMovement(float DeltaTime);
+
+	/** Query Cesium terrain height at the pawn lon/lat (async, accurate). */
+	void RequestTerrainHeightSample(APawn* Pawn);
+
+	/** Push the pawn up if it is below the last sampled terrain height. */
+	void ClampPawnAboveTerrain(APawn* Pawn);
+
 	bool bPawnCollisionAdjusted = false;
+	bool bTilesetPhysicsDisabled = false;
+	float TilesetPhysicsRetrySeconds = 0.0f;
+	float FreeFlightSpeed = 500000.0f;
+	float TerrainSampleRetrySeconds = 0.0f;
+	float CachedTerrainHeightMeters = 0.0f;
+	bool bHasCachedTerrainHeight = false;
+	bool bTerrainSamplePending = false;
+	/** Minimum camera height above sampled terrain, in meters. */
+	float MinTerrainClearanceMeters = 5.0f;
+
+	bool bShowIcons = true;
+	float IconDistanceThresholdMeters = 1000.0f;
 
 	float CurrentOrbitSensitivity = 1.0f;
 	float CurrentZoomSensitivity = 500.0f;
@@ -179,4 +196,5 @@ private:
 	FString LastWarning;
 	FEntityID SelectedEntityID;
 	bool bHasSelectedEntity = false;
+	bool bHasEnteredSimulation = false;
 };

@@ -4,6 +4,9 @@
 #include "CesiumDISCameraTypes.h"
 #include "CesiumDISNetworkSubsystem.h"
 #include "CesiumDISSettings.h"
+#include "Cesium3DTileset.h"
+#include "CesiumGlobeAnchorComponent.h"
+#include "CesiumSampleHeightResult.h"
 #include "DISGameManager.h"
 #include "GeoReferencingSystem.h"
 #include "Kismet/GameplayStatics.h"
@@ -12,20 +15,20 @@
 #include "CesiumDISAirEntity.h"
 #include "CesiumDISLandEntity.h"
 #include "CesiumDISStyle.h"
-#include "CesiumGlobeAnchorComponent.h"
+#include "SCesiumDISMainMenu.h"
+#include "Components/PrimitiveComponent.h"
 #include "Engine/GameInstance.h"
 #include "Engine/GameViewportClient.h"
 #include "Engine/World.h"
 #include "Framework/Application/SlateApplication.h"
+#include "GameFramework/FloatingPawnMovement.h"
 #include "GameFramework/PlayerController.h"
-#include "GameFramework/DefaultPawn.h"
 #include "GameFramework/SpringArmComponent.h"
 #include "Components/InputComponent.h"
-#include "Components/CapsuleComponent.h"
 #include "DISClassEnumMappings.h"
+#include "InputCoreTypes.h"
 #include "PDUProcessor.h"
 #include "Widgets/Input/SButton.h"
-#include "Widgets/Input/SEditableTextBox.h"
 #include "Widgets/Layout/SBorder.h"
 #include "Widgets/Layout/SBox.h"
 #include "Widgets/Layout/SScrollBox.h"
@@ -156,6 +159,8 @@ static TSharedRef<SButton> MakeTacticalButton(
 ACesiumDISDemoManager::ACesiumDISDemoManager()
 {
 	PrimaryActorTick.bCanEverTick = true;
+	// Run after DynamicPawn/FloatingPawnMovement so we can own free-flight motion.
+	PrimaryActorTick.TickGroup = TG_PostUpdateWork;
 	CameraRig = CreateDefaultSubobject<UCesiumDISCameraRigComponent>(TEXT("CesiumDISCameraRig"));
 }
 
@@ -177,6 +182,12 @@ void ACesiumDISDemoManager::BeginPlay()
 {
 	Super::BeginPlay();
 
+	// Local terrain physics LODs are extremely coarse and form an invisible
+	// "ceiling/floor" tens of km above the visual ground. Turn physics meshes
+	// off so the free camera can reach the surface. Dynamic speed is also
+	// disabled in Tick so this does not zero MaxSpeed.
+	DisableTilesetPhysicsMeshes();
+
 	if (UGameInstance* GameInstance = GetGameInstance())
 	{
 		NetworkSubsystem = GameInstance->GetSubsystem<UCesiumDISNetworkSubsystem>();
@@ -194,6 +205,8 @@ void ACesiumDISDemoManager::BeginPlay()
 		bStartListeningOnBeginPlay = Settings->Receive.bAutoConnectReceive;
 		CurrentOrbitSensitivity = Settings->Camera.OrbitRotationSensitivity;
 		CurrentZoomSensitivity = Settings->Camera.ZoomSensitivity;
+		bShowIcons = Settings->Visualization.bShowIcons;
+		IconDistanceThresholdMeters = Settings->Visualization.IconDistanceThresholdMeters;
 	}
 
 	// Spawn AGeoReferencingSystem if none exists in the level.
@@ -211,21 +224,27 @@ void ACesiumDISDemoManager::BeginPlay()
 		}
 	}
 
-	// Spawn and configure GRILL ADISGameManager
-	FActorSpawnParameters SpawnParams;
-	SpawnParams.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
-	DISGameManager = GetWorld()->SpawnActor<ADISGameManager>(
-		ADISGameManager::StaticClass(), FVector::ZeroVector, FRotator::ZeroRotator, SpawnParams);
+	// Spawn and configure GRILL ADISGameManager using Deferred Spawn.
+	// CRITICAL: ADISGameManager::BeginPlay() processes DISClassEnum to build
+	// WildcardMappings and DISClassMappings. Using regular SpawnActor would run
+	// BeginPlay before we can set DISClassEnum, resulting in empty mappings.
+	FTransform GameManagerTransform(FRotator::ZeroRotator, FVector::ZeroVector);
+	DISGameManager = Cast<ADISGameManager>(
+		GetWorld()->SpawnActorDeferred<ADISGameManager>(
+			ADISGameManager::StaticClass(), GameManagerTransform, nullptr, nullptr,
+			ESpawnActorCollisionHandlingMethod::AlwaysSpawn));
 
 	if (DISGameManager)
 	{
 		DISGameManager->ExerciseID = ExerciseID;
 		DISGameManager->SiteID = 0;
 		DISGameManager->ApplicationID = 0;
-		DISGameManager->AutoConnectReceiveAddresses = false;
+		// AutoConnectReceiveAddresses is protected and defaults to false,
+		// which is what we want (socket managed by NetworkSubsystem).
 
 		// Create wildcard DISClassEnumMappings in C++ (all entity types -> ACesiumDISEntityActor)
-		UDISClassEnumMappings* EnumMappings = NewObject<UDISClassEnumMappings>();
+		// Must be set BEFORE FinishSpawningActor so BeginPlay can process it.
+		UDISClassEnumMappings* EnumMappings = NewObject<UDISClassEnumMappings>(DISGameManager);
 		FDISClassEnumStruct WildcardMapping;
 		WildcardMapping.DISEntity = ACesiumDISEntityActor::StaticClass();
 		FEntityType WildcardType;
@@ -239,6 +258,9 @@ void ACesiumDISDemoManager::BeginPlay()
 		WildcardMapping.AssociatedDISEnumerations.Add(WildcardType);
 		EnumMappings->DISClassEnumArray.Add(WildcardMapping);
 		DISGameManager->DISClassEnum = EnumMappings;
+
+		// Finish spawning - this triggers BeginPlay which now has DISClassEnum set
+		UGameplayStatics::FinishSpawningActor(DISGameManager, GameManagerTransform);
 	}
 
 	if (const UCesiumDISEntityVisualSettings* VisualSettings = GetDefault<UCesiumDISEntityVisualSettings>())
@@ -257,12 +279,10 @@ void ACesiumDISDemoManager::BeginPlay()
 		StartListening();
 	}
 
-	if (bShowOptionsPanelOnBeginPlay)
+	if (bShowMainMenuOnBeginPlay)
 	{
-		CreateOptionsPanel();
+		ShowMainMenu();
 	}
-	CreateStatusPanel();
-	CreateEntitiesPanel();
 
 	BindKeyboardShortcuts();
 }
@@ -277,8 +297,9 @@ void ACesiumDISDemoManager::BindKeyboardShortcuts()
 
 	PC->InputComponent->BindAction(TEXT("FreeView"), IE_Pressed, this, &ACesiumDISDemoManager::HandleFreeViewShortcut);
 	PC->InputComponent->BindAction(TEXT("NextDirectView"), IE_Pressed, this, &ACesiumDISDemoManager::HandleNextDirectViewShortcut);
-	PC->InputComponent->BindAction(TEXT("ToggleOptions"), IE_Pressed, this, &ACesiumDISDemoManager::HandleToggleOptionsShortcut);
+	PC->InputComponent->BindAction(TEXT("ToggleOptions"), IE_Pressed, this, &ACesiumDISDemoManager::HandleToggleMainMenu);
 	PC->InputComponent->BindAction(TEXT("Focus"), IE_Pressed, this, &ACesiumDISDemoManager::HandleFocusShortcut);
+	PC->InputComponent->BindKey(EKeys::Escape, IE_Pressed, this, &ACesiumDISDemoManager::HandleToggleMainMenu);
 }
 
 void ACesiumDISDemoManager::HandleFreeViewShortcut()
@@ -291,18 +312,6 @@ void ACesiumDISDemoManager::HandleNextDirectViewShortcut()
 	HandleSelectNextEntityClicked();
 }
 
-void ACesiumDISDemoManager::HandleToggleOptionsShortcut()
-{
-	if (OptionsPanelWidget.IsValid())
-	{
-		DestroyOptionsPanel();
-	}
-	else
-	{
-		CreateOptionsPanel();
-	}
-}
-
 void ACesiumDISDemoManager::HandleFocusShortcut()
 {
 	HandleFocusSelectedEntityClicked();
@@ -311,11 +320,256 @@ void ACesiumDISDemoManager::HandleFocusShortcut()
 void ACesiumDISDemoManager::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
 	DestroyEntitiesPanel();
-	DestroyOptionsPanel();
+	HideMainMenu();
 	DestroyStatusPanel();
 	StopListening();
 	ClearEntities();
 	Super::EndPlay(EndPlayReason);
+}
+
+void ACesiumDISDemoManager::DisableTilesetPhysicsMeshes()
+{
+	if (!GetWorld())
+	{
+		return;
+	}
+
+	TArray<AActor*> TilesetActors;
+	UGameplayStatics::GetAllActorsOfClass(GetWorld(), ACesium3DTileset::StaticClass(), TilesetActors);
+	for (AActor* Actor : TilesetActors)
+	{
+		ACesium3DTileset* Tileset = Cast<ACesium3DTileset>(Actor);
+		if (!Tileset)
+		{
+			continue;
+		}
+
+		// Stop generating coarse LOD physics (invisible floor at tens of km).
+		if (Tileset->GetCreatePhysicsMeshes())
+		{
+			Tileset->SetCreatePhysicsMeshes(false);
+		}
+
+		// Cesium re-enables QueryAndPhysics on newly shown tiles; actor flag
+		// gates all component collision without walking every primitive.
+		Tileset->SetActorEnableCollision(false);
+	}
+
+	if (TilesetActors.Num() > 0)
+	{
+		bTilesetPhysicsDisabled = true;
+	}
+}
+
+void ACesiumDISDemoManager::ConfigureFreeFlightPawn(APawn* Pawn)
+{
+	if (!Pawn)
+	{
+		return;
+	}
+
+	Pawn->SetActorEnableCollision(false);
+
+	// Critical: FloatingPawnMovement always sweeps against world geometry.
+	// Coarse Cesium physics still blocks descent unless we fully disable it and
+	// drive translation ourselves with AddActorWorldOffset(bSweep=false).
+	if (UFloatingPawnMovement* Movement = Pawn->FindComponentByClass<UFloatingPawnMovement>())
+	{
+		Movement->StopMovementImmediately();
+		Movement->Deactivate();
+		Movement->SetComponentTickEnabled(false);
+		Movement->PrimaryComponentTick.bCanEverTick = false;
+	}
+
+	if (!bPawnCollisionAdjusted)
+	{
+		TArray<UPrimitiveComponent*> PrimitiveComponents;
+		Pawn->GetComponents<UPrimitiveComponent>(PrimitiveComponents);
+		for (UPrimitiveComponent* PrimComp : PrimitiveComponents)
+		{
+			PrimComp->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+			PrimComp->SetCollisionResponseToAllChannels(ECR_Ignore);
+		}
+
+		// DynamicPawn BP: manual mode is required when terrain LOD physics/traces are unreliable.
+		if (FBoolProperty* EnableDynamicSpeedProp =
+				FindFProperty<FBoolProperty>(Pawn->GetClass(), TEXT("bEnableDynamicSpeed")))
+		{
+			EnableDynamicSpeedProp->SetPropertyValue_InContainer(Pawn, false);
+		}
+
+		UE_LOG(LogTemp, Warning,
+			TEXT("CesiumDIS: free-flight manual move enabled on %s (no collision sweep)"),
+			*Pawn->GetName());
+	}
+}
+
+void ACesiumDISDemoManager::ApplyManualFreeFlightMovement(float DeltaTime)
+{
+	if (DeltaTime <= 0.0f)
+	{
+		return;
+	}
+
+	// Focus mode uses the entity camera; do not drive the free pawn.
+	if (CameraRig && CameraRig->GetViewMode() != ECesiumDISEntityViewMode::FreeFlying)
+	{
+		return;
+	}
+
+	APlayerController* PC = GetWorld() ? GetWorld()->GetFirstPlayerController() : nullptr;
+	if (!PC)
+	{
+		return;
+	}
+
+	APawn* Pawn = PC->GetPawn();
+	if (!Pawn)
+	{
+		return;
+	}
+
+	ConfigureFreeFlightPawn(Pawn);
+	bPawnCollisionAdjusted = true;
+
+	// Mouse wheel retunes free-flight speed (DynamicPawn normally does this).
+	const float WheelDelta = PC->GetInputAnalogKeyState(EKeys::MouseWheelAxis);
+	if (!FMath::IsNearlyZero(WheelDelta))
+	{
+		const float Factor = WheelDelta > 0.0f ? 1.25f : 0.8f;
+		FreeFlightSpeed = FMath::Clamp(FreeFlightSpeed * Factor, 1000.0f, 50000000.0f);
+	}
+
+	FVector InputVector = Pawn->ConsumeMovementInputVector();
+	if (InputVector.IsNearlyZero())
+	{
+		// Fallback if FloatingPawnMovement or UI consumed the axis vector first.
+		const FRotationMatrix ViewMatrix(Pawn->GetViewRotation());
+		if (PC->IsInputKeyDown(EKeys::W))
+		{
+			InputVector += ViewMatrix.GetScaledAxis(EAxis::X);
+		}
+		if (PC->IsInputKeyDown(EKeys::S))
+		{
+			InputVector -= ViewMatrix.GetScaledAxis(EAxis::X);
+		}
+		if (PC->IsInputKeyDown(EKeys::D))
+		{
+			InputVector += ViewMatrix.GetScaledAxis(EAxis::Y);
+		}
+		if (PC->IsInputKeyDown(EKeys::A))
+		{
+			InputVector -= ViewMatrix.GetScaledAxis(EAxis::Y);
+		}
+		if (PC->IsInputKeyDown(EKeys::E) || PC->IsInputKeyDown(EKeys::SpaceBar))
+		{
+			InputVector += ViewMatrix.GetScaledAxis(EAxis::Z);
+		}
+		if (PC->IsInputKeyDown(EKeys::Q) || PC->IsInputKeyDown(EKeys::LeftControl))
+		{
+			InputVector -= ViewMatrix.GetScaledAxis(EAxis::Z);
+		}
+	}
+
+	if (!InputVector.IsNearlyZero())
+	{
+		const FVector Delta = InputVector.GetClampedToMaxSize(1.0f) * FreeFlightSpeed * DeltaTime;
+		// bSweep=false: ignore coarse Cesium physics LODs that block at tens of km.
+		Pawn->AddActorWorldOffset(Delta, false, nullptr, ETeleportType::None);
+	}
+
+	// Accurate ground clamp via Cesium height sampling (not physics meshes).
+	TerrainSampleRetrySeconds += DeltaTime;
+	if (!bTerrainSamplePending && TerrainSampleRetrySeconds >= 0.15f)
+	{
+		TerrainSampleRetrySeconds = 0.0f;
+		RequestTerrainHeightSample(Pawn);
+	}
+	ClampPawnAboveTerrain(Pawn);
+}
+
+void ACesiumDISDemoManager::RequestTerrainHeightSample(APawn* Pawn)
+{
+	if (!Pawn || !GetWorld() || bTerrainSamplePending)
+	{
+		return;
+	}
+
+	UCesiumGlobeAnchorComponent* GlobeAnchor =
+		Pawn->FindComponentByClass<UCesiumGlobeAnchorComponent>();
+	if (!GlobeAnchor)
+	{
+		return;
+	}
+
+	TArray<AActor*> TilesetActors;
+	UGameplayStatics::GetAllActorsOfClass(GetWorld(), ACesium3DTileset::StaticClass(), TilesetActors);
+	ACesium3DTileset* Tileset = nullptr;
+	for (AActor* Actor : TilesetActors)
+	{
+		Tileset = Cast<ACesium3DTileset>(Actor);
+		if (Tileset)
+		{
+			break;
+		}
+	}
+	if (!Tileset)
+	{
+		return;
+	}
+
+	const FVector LongitudeLatitudeHeight = GlobeAnchor->GetLongitudeLatitudeHeight();
+	TArray<FVector> SamplePositions;
+	SamplePositions.Add(LongitudeLatitudeHeight);
+
+	bTerrainSamplePending = true;
+	TWeakObjectPtr<ACesiumDISDemoManager> WeakThis(this);
+	Tileset->SampleHeightMostDetailed(
+		SamplePositions,
+		FCesiumSampleHeightMostDetailedCallback::CreateLambda(
+			[WeakThis](
+				ACesium3DTileset*,
+				const TArray<FCesiumSampleHeightResult>& Results,
+				const TArray<FString>&)
+			{
+				if (!WeakThis.IsValid())
+				{
+					return;
+				}
+
+				WeakThis->bTerrainSamplePending = false;
+				if (Results.Num() > 0 && Results[0].SampleSuccess)
+				{
+					WeakThis->CachedTerrainHeightMeters = Results[0].LongitudeLatitudeHeight.Z;
+					WeakThis->bHasCachedTerrainHeight = true;
+				}
+			}));
+}
+
+void ACesiumDISDemoManager::ClampPawnAboveTerrain(APawn* Pawn)
+{
+	if (!Pawn || !bHasCachedTerrainHeight)
+	{
+		return;
+	}
+
+	UCesiumGlobeAnchorComponent* GlobeAnchor =
+		Pawn->FindComponentByClass<UCesiumGlobeAnchorComponent>();
+	if (!GlobeAnchor)
+	{
+		return;
+	}
+
+	FVector LongitudeLatitudeHeight = GlobeAnchor->GetLongitudeLatitudeHeight();
+	const double MinAllowedHeight =
+		static_cast<double>(CachedTerrainHeightMeters + MinTerrainClearanceMeters);
+	if (LongitudeLatitudeHeight.Z >= MinAllowedHeight)
+	{
+		return;
+	}
+
+	LongitudeLatitudeHeight.Z = MinAllowedHeight;
+	GlobeAnchor->MoveToLongitudeLatitudeHeight(LongitudeLatitudeHeight);
 }
 
 void ACesiumDISDemoManager::Tick(float DeltaTime)
@@ -323,28 +577,18 @@ void ACesiumDISDemoManager::Tick(float DeltaTime)
 	Super::Tick(DeltaTime);
 	RefreshEntityListItems();
 
-	// Pawn 碰撞调整（一次性）：禁用所有碰撞组件使相机能自由飞行到任何高度
-	// GlobeAwareDefaultPawn 继承自 ADefaultPawn，使用 USphereComponent（非 UCapsuleComponent）
-	// 因此需要遍历所有 UPrimitiveComponent 来彻底禁用碰撞
-	if (!bPawnCollisionAdjusted)
+	// Re-assert tileset collision off: streamed tiles call SetCollisionEnabled(QueryAndPhysics).
+	TilesetPhysicsRetrySeconds += DeltaTime;
+	if (!bTilesetPhysicsDisabled || TilesetPhysicsRetrySeconds >= 0.5f)
 	{
-		if (APlayerController* PC = GetWorld() ? GetWorld()->GetFirstPlayerController() : nullptr)
-		{
-			if (APawn* Pawn = PC->GetPawn())
-			{
-				TArray<UPrimitiveComponent*> PrimitiveComponents;
-				Pawn->GetComponents<UPrimitiveComponent>(PrimitiveComponents);
-				for (UPrimitiveComponent* PrimComp : PrimitiveComponents)
-				{
-					PrimComp->SetCollisionEnabled(ECollisionEnabled::NoCollision);
-				}
-				bPawnCollisionAdjusted = true;
-			}
-		}
+		TilesetPhysicsRetrySeconds = 0.0f;
+		DisableTilesetPhysicsMeshes();
 	}
 
+	ApplyManualFreeFlightMovement(DeltaTime);
+
 	// Handle mouse input for Focus mode.
-	// In FreeFlying mode, the GlobeAwareDefaultPawn handles all input.
+	// In FreeFlying mode, Cesium DynamicPawn handles look; we handle translation above.
 	if (CameraRig)
 	{
 		const ECesiumDISEntityViewMode Mode = CameraRig->GetViewMode();
@@ -449,6 +693,12 @@ void ACesiumDISDemoManager::RegisterEntity(FEntityID ID, ACesiumDISEntityActor* 
 	{
 		Actor->OrbitRotationSensitivity = CurrentOrbitSensitivity;
 		Actor->ZoomSensitivity = CurrentZoomSensitivity;
+		Actor->SetVisualizationOptions(
+			GetDefault<UCesiumDISSettings>() ? GetDefault<UCesiumDISSettings>()->Visualization.bShowLabels : true,
+			GetDefault<UCesiumDISSettings>() ? GetDefault<UCesiumDISSettings>()->Visualization.bShowTrails : false,
+			GetDefault<UCesiumDISSettings>() ? GetDefault<UCesiumDISSettings>()->Visualization.MaxTrailPointsPerEntity : 120,
+			bShowIcons,
+			IconDistanceThresholdMeters);
 	}
 	ApplyMovementModeToEntities();
 }
@@ -498,9 +748,9 @@ void ACesiumDISDemoManager::SetWarning(const FString& Warning)
 	}
 }
 
-void ACesiumDISDemoManager::CreateOptionsPanel()
+void ACesiumDISDemoManager::ShowMainMenu()
 {
-	if (OptionsPanelWidget.IsValid() || !GetWorld())
+	if (MainMenuWidget.IsValid() || !GetWorld())
 	{
 		return;
 	}
@@ -512,268 +762,112 @@ void ACesiumDISDemoManager::CreateOptionsPanel()
 	}
 
 	TWeakObjectPtr<ACesiumDISDemoManager> WeakThis(this);
-	auto MakeModeText = [WeakThis]() -> FText
-	{
-		if (!WeakThis.IsValid())
-		{
-			return FText::FromString(TEXT("运动模式: 未知"));
-		}
-
-		switch (WeakThis->MovementMode)
-		{
-		case ECesiumDISMovementMode::RawPDU:
-			return FText::FromString(TEXT("运动模式: 原始PDU"));
-		case ECesiumDISMovementMode::DeadReckoning:
-			return FText::FromString(TEXT("运动模式: 航位推算"));
-		case ECesiumDISMovementMode::DeadReckoningSmoothed:
-			return FText::FromString(TEXT("运动模式: 航位推算平滑"));
-		}
-		return FText::FromString(TEXT("运动模式: 未知"));
-	};
-
-	ListenAddressTextBox = SNew(SEditableTextBox).Text(FText::FromString(ListenAddress));
-	UDPPortTextBox = SNew(SEditableTextBox).Text(FText::FromString(FString::FromInt(UDPPort)));
-	ExerciseIDTextBox = SNew(SEditableTextBox).Text(FText::FromString(FString::FromInt(ExerciseID)));
-	EntityTimeoutTextBox = SNew(SEditableTextBox).Text(FText::FromString(FString::SanitizeFloat(EntityTimeoutSeconds, 0)));
-
-	OrbitSensitivityTextBox = SNew(SEditableTextBox)
-		.Text(FText::FromString(FString::SanitizeFloat(CurrentOrbitSensitivity, 2)))
-		.OnTextCommitted_Lambda([WeakThis](const FText&, ETextCommit::Type)
+	MainMenuWidget = SNew(SCesiumDISMainMenu)
+		.InitialSettings(MakeMainMenuSettings())
+		.bHasEnteredSimulation(bHasEnteredSimulation)
+		.OnConfirm_Lambda([WeakThis](const FCesiumDISMainMenuSettings& Settings)
 		{
 			if (WeakThis.IsValid())
 			{
-				WeakThis->ApplySensitivityValues();
-			}
-		});
-	ZoomSensitivityTextBox = SNew(SEditableTextBox)
-		.Text(FText::FromString(FString::SanitizeFloat(CurrentZoomSensitivity, 2)))
-		.OnTextCommitted_Lambda([WeakThis](const FText&, ETextCommit::Type)
-		{
-			if (WeakThis.IsValid())
-			{
-				WeakThis->ApplySensitivityValues();
+				WeakThis->HandleMainMenuConfirm(Settings);
 			}
 		});
 
-	OptionsPanelWidget = SNew(SOverlay)
-		+ SOverlay::Slot()
-		.HAlign(HAlign_Fill)
-		.VAlign(VAlign_Fill)
-		[
-			SNew(SCesiumDISInputBlocker)
-			.BackgroundColor(FLinearColor(0.0f, 0.0f, 0.0f, 0.78f))
-		]
-		+ SOverlay::Slot()
-		.HAlign(HAlign_Center)
-		.VAlign(VAlign_Center)
-		.Padding(24.0f)
-		[
-			SNew(SBox)
-			.WidthOverride(680.0f)
-			[
-				SNew(SBorder)
-				.BorderImage(FCoreStyle::Get().GetBrush("WhiteBrush"))
-				.BorderBackgroundColor(CesiumDISStyle::PanelBorder)
-				.Padding(1.0f)
-				[
-					SNew(SCesiumDISInputBlocker)
-					.BackgroundColor(CesiumDISStyle::PanelDark)
-					.Padding(22.0f)
-					[
-						SNew(SVerticalBox)
-						+ SVerticalBox::Slot().AutoHeight().Padding(0.0f, 0.0f, 0.0f, 14.0f)
-						[
-							SNew(SHorizontalBox)
-							+ SHorizontalBox::Slot().FillWidth(1.0f).VAlign(VAlign_Center)
-							[
-								SNew(STextBlock)
-								.Text(FText::FromString(TEXT("DIS 设置")))
-								.ColorAndOpacity(CesiumDISStyle::TacticalGreen)
-								.Font(FCoreStyle::GetDefaultFontStyle("Bold", 22))
-							]
-							+ SHorizontalBox::Slot().AutoWidth()
-							[
-								MakeTacticalButton(TEXT("X"), CesiumDISStyle::WarningRed,
-									FOnClicked::CreateUObject(this, &ACesiumDISDemoManager::HandleHideOptionsClicked))
-							]
-						]
-						+ SVerticalBox::Slot().AutoHeight().Padding(0.0f, 0.0f, 0.0f, 16.0f)
-						[
-							SNew(STextBlock)
-							.Text(FText::FromString(TEXT("配置 DIS 数据接收参数。")))
-							.ColorAndOpacity(CesiumDISStyle::DimText)
-							.Font(FCoreStyle::GetDefaultFontStyle("Mono", 11))
-						]
-						+ SVerticalBox::Slot().AutoHeight().Padding(0.0f, 4.0f)
-						[
-							SNew(STextBlock).Text(FText::FromString(TEXT("监听地址")))
-							.ColorAndOpacity(CesiumDISStyle::DimText)
-							.Font(FCoreStyle::GetDefaultFontStyle("Mono", 11))
-						]
-						+ SVerticalBox::Slot().AutoHeight().Padding(0.0f, 0.0f, 0.0f, 8.0f)
-						[
-							ListenAddressTextBox.ToSharedRef()
-						]
-						+ SVerticalBox::Slot().AutoHeight().Padding(0.0f, 4.0f)
-						[
-							SNew(STextBlock).Text(FText::FromString(TEXT("监听端口")))
-							.ColorAndOpacity(CesiumDISStyle::DimText)
-							.Font(FCoreStyle::GetDefaultFontStyle("Mono", 11))
-						]
-						+ SVerticalBox::Slot().AutoHeight().Padding(0.0f, 0.0f, 0.0f, 8.0f)
-						[
-							UDPPortTextBox.ToSharedRef()
-						]
-						+ SVerticalBox::Slot().AutoHeight().Padding(0.0f, 4.0f)
-						[
-							SNew(STextBlock).Text(FText::FromString(TEXT("演习编号")))
-							.ColorAndOpacity(CesiumDISStyle::DimText)
-							.Font(FCoreStyle::GetDefaultFontStyle("Mono", 11))
-						]
-						+ SVerticalBox::Slot().AutoHeight().Padding(0.0f, 0.0f, 0.0f, 8.0f)
-						[
-							ExerciseIDTextBox.ToSharedRef()
-						]
-						+ SVerticalBox::Slot().AutoHeight().Padding(0.0f, 4.0f)
-						[
-							SNew(STextBlock).Text(FText::FromString(TEXT("实体超时时间(秒)")))
-							.ColorAndOpacity(CesiumDISStyle::DimText)
-							.Font(FCoreStyle::GetDefaultFontStyle("Mono", 11))
-						]
-						+ SVerticalBox::Slot().AutoHeight().Padding(0.0f, 0.0f, 0.0f, 12.0f)
-						[
-							EntityTimeoutTextBox.ToSharedRef()
-						]
-						+ SVerticalBox::Slot().AutoHeight().Padding(0.0f, 4.0f)
-						[
-							SNew(STextBlock).Text(FText::FromString(TEXT("环绕旋转灵敏度")))
-							.ColorAndOpacity(CesiumDISStyle::DimText)
-							.Font(FCoreStyle::GetDefaultFontStyle("Mono", 11))
-						]
-						+ SVerticalBox::Slot().AutoHeight().Padding(0.0f, 0.0f, 0.0f, 8.0f)
-						[
-							OrbitSensitivityTextBox.ToSharedRef()
-						]
-						+ SVerticalBox::Slot().AutoHeight().Padding(0.0f, 4.0f)
-						[
-							SNew(STextBlock).Text(FText::FromString(TEXT("缩放灵敏度")))
-							.ColorAndOpacity(CesiumDISStyle::DimText)
-							.Font(FCoreStyle::GetDefaultFontStyle("Mono", 11))
-						]
-						+ SVerticalBox::Slot().AutoHeight().Padding(0.0f, 0.0f, 0.0f, 12.0f)
-						[
-							ZoomSensitivityTextBox.ToSharedRef()
-						]
-						+ SVerticalBox::Slot().AutoHeight().Padding(0.0f, 0.0f, 0.0f, 12.0f)
-						[
-							SNew(SButton)
-							.ButtonColorAndOpacity(FLinearColor(0.08f, 0.1f, 0.07f, 0.9f))
-							.ForegroundColor(CesiumDISStyle::Amber)
-							.ContentPadding(FMargin(10.0f, 4.0f))
-							.OnClicked_UObject(this, &ACesiumDISDemoManager::HandleCycleMovementModeClicked)
-							[
-								SNew(STextBlock)
-								.Text_Lambda(MakeModeText)
-								.ColorAndOpacity(CesiumDISStyle::Amber)
-								.Font(FCoreStyle::GetDefaultFontStyle("Mono", 11))
-							]
-						]
-						+ SVerticalBox::Slot().AutoHeight()
-						[
-							SNew(SUniformGridPanel).SlotPadding(4.0f)
-							+ SUniformGridPanel::Slot(0, 0)
-							[
-								MakeTacticalButton(TEXT("开始接收"), CesiumDISStyle::TacticalGreen,
-									FOnClicked::CreateUObject(this, &ACesiumDISDemoManager::HandleStartCaptureClicked))
-							]
-							+ SUniformGridPanel::Slot(1, 0)
-							[
-								MakeTacticalButton(TEXT("停止接收"), CesiumDISStyle::WarningRed,
-									FOnClicked::CreateUObject(this, &ACesiumDISDemoManager::HandleStopCaptureClicked))
-							]
-							+ SUniformGridPanel::Slot(0, 1)
-							[
-								MakeTacticalButton(TEXT("重启接收"), CesiumDISStyle::Amber,
-									FOnClicked::CreateUObject(this, &ACesiumDISDemoManager::HandleRestartCaptureClicked))
-							]
-							+ SUniformGridPanel::Slot(1, 1)
-							[
-								MakeTacticalButton(TEXT("清除实体"), CesiumDISStyle::WarningRed,
-									FOnClicked::CreateUObject(this, &ACesiumDISDemoManager::HandleClearEntitiesClicked))
-							]
-							+ SUniformGridPanel::Slot(0, 2)
-							[
-								MakeTacticalButton(TEXT("关闭"), CesiumDISStyle::DimText,
-									FOnClicked::CreateUObject(this, &ACesiumDISDemoManager::HandleHideOptionsClicked))
-							]
-						]
-					]
-				]
-			]
-		];
-
-	ViewportClient->AddViewportWidgetContent(OptionsPanelWidget.ToSharedRef(), 200);
+	ViewportClient->AddViewportWidgetContent(MainMenuWidget.ToSharedRef(), 250);
 	EnableUiInputMode();
 }
 
-void ACesiumDISDemoManager::DestroyOptionsPanel()
+void ACesiumDISDemoManager::HideMainMenu()
 {
-	if (!OptionsPanelWidget.IsValid() || !GetWorld())
+	if (!MainMenuWidget.IsValid() || !GetWorld())
 	{
-		OptionsPanelWidget.Reset();
+		MainMenuWidget.Reset();
 		return;
 	}
 
 	if (UGameViewportClient* ViewportClient = GetWorld()->GetGameViewport())
 	{
-		ViewportClient->RemoveViewportWidgetContent(OptionsPanelWidget.ToSharedRef());
+		ViewportClient->RemoveViewportWidgetContent(MainMenuWidget.ToSharedRef());
 	}
-	OptionsPanelWidget.Reset();
+	MainMenuWidget.Reset();
 }
 
-FReply ACesiumDISDemoManager::HandleStartCaptureClicked()
+FCesiumDISMainMenuSettings ACesiumDISDemoManager::MakeMainMenuSettings() const
 {
-	ApplyOptionsPanelValues();
-	StartListening();
-	return FReply::Handled();
+	FCesiumDISMainMenuSettings Settings;
+	Settings.ListenAddress = ListenAddress;
+	Settings.UDPPort = UDPPort;
+	Settings.ExerciseID = ExerciseID;
+	Settings.EntityTimeoutSeconds = EntityTimeoutSeconds;
+	Settings.OrbitSensitivity = CurrentOrbitSensitivity;
+	Settings.ZoomSensitivity = CurrentZoomSensitivity;
+	Settings.bShowIcons = bShowIcons;
+	Settings.IconDistanceThresholdMeters = IconDistanceThresholdMeters;
+	Settings.MovementMode = MovementMode;
+	return Settings;
 }
 
-FReply ACesiumDISDemoManager::HandleStopCaptureClicked()
+void ACesiumDISDemoManager::HandleMainMenuConfirm(const FCesiumDISMainMenuSettings& InSettings)
 {
-	StopListening();
-	return FReply::Handled();
-}
+	FCesiumDISMainMenuSettings Settings = InSettings;
+	Settings.Sanitize();
 
-FReply ACesiumDISDemoManager::HandleRestartCaptureClicked()
-{
-	StopListening();
-	ApplyOptionsPanelValues();
-	StartListening();
-	return FReply::Handled();
-}
+	ListenAddress = Settings.ListenAddress;
+	UDPPort = Settings.UDPPort;
+	ExerciseID = Settings.ExerciseID;
+	EntityTimeoutSeconds = Settings.EntityTimeoutSeconds;
+	CurrentOrbitSensitivity = Settings.OrbitSensitivity;
+	CurrentZoomSensitivity = Settings.ZoomSensitivity;
+	bShowIcons = Settings.bShowIcons;
+	IconDistanceThresholdMeters = Settings.IconDistanceThresholdMeters;
+	MovementMode = Settings.MovementMode;
 
-FReply ACesiumDISDemoManager::HandleClearEntitiesClicked()
-{
-	// Deselect all entities
-	for (const TPair<FEntityID, TObjectPtr<ACesiumDISEntityActor>>& Pair : EntityActors)
+	ApplySensitivityValues();
+	ApplyVisualizationSettingsToEntities();
+	ApplyMovementModeToEntities();
+	if (DISGameManager)
 	{
-		if (Pair.Value)
+		DISGameManager->ExerciseID = ExerciseID;
+	}
+
+	if (!GetStatusSnapshot().bListening)
+	{
+		if (!StartListening())
 		{
-			Pair.Value->SetSelected(false);
+			return;
 		}
 	}
-	ClearEntities();
-	bHasSelectedEntity = false;
-	if (CameraRig)
+
+	bHasEnteredSimulation = true;
+	HideMainMenu();
+	EnsureCombatHudCreated();
+	ApplyGameAndUIInputMode();
+}
+
+void ACesiumDISDemoManager::EnsureCombatHudCreated()
+{
+	CreateStatusPanel();
+	CreateEntitiesPanel();
+}
+
+void ACesiumDISDemoManager::HandleToggleMainMenu()
+{
+	if (MainMenuWidget.IsValid())
 	{
-		CameraRig->RestoreFreeView(GetWorld() ? GetWorld()->GetFirstPlayerController() : nullptr);
+		if (!bHasEnteredSimulation)
+		{
+			return;
+		}
+		HideMainMenu();
+		return;
 	}
-	HideSelectedEntityPanel();
-	if (EntityListViewWidget.IsValid())
+
+	if (!bHasEnteredSimulation)
 	{
-		EntityListViewWidget->ClearSelection();
+		return;
 	}
-	return FReply::Handled();
+
+	ShowMainMenu();
 }
 
 FReply ACesiumDISDemoManager::HandleSelectNextEntityClicked()
@@ -893,46 +987,8 @@ FReply ACesiumDISDemoManager::HandleDeselectEntityClicked()
 	return FReply::Handled();
 }
 
-FReply ACesiumDISDemoManager::HandleCycleMovementModeClicked()
-{
-	switch (MovementMode)
-	{
-	case ECesiumDISMovementMode::RawPDU:
-		MovementMode = ECesiumDISMovementMode::DeadReckoning;
-		break;
-	case ECesiumDISMovementMode::DeadReckoning:
-		MovementMode = ECesiumDISMovementMode::DeadReckoningSmoothed;
-		break;
-	case ECesiumDISMovementMode::DeadReckoningSmoothed:
-		MovementMode = ECesiumDISMovementMode::RawPDU;
-		break;
-	}
-	ApplyMovementModeToEntities();
-	return FReply::Handled();
-}
-
-FReply ACesiumDISDemoManager::HandleHideOptionsClicked()
-{
-	DestroyOptionsPanel();
-	return FReply::Handled();
-}
-
-void ACesiumDISDemoManager::ClampSensitivityFromTextBox(const TSharedPtr<SEditableTextBox>& TextBox, float& OutValue, float Min, float Max)
-{
-	if (!TextBox.IsValid())
-	{
-		return;
-	}
-	OutValue = FMath::Clamp(FCString::Atof(*TextBox->GetText().ToString()), Min, Max);
-	TextBox->SetText(FText::FromString(FString::SanitizeFloat(OutValue, 2)));
-}
-
 void ACesiumDISDemoManager::ApplySensitivityValues()
 {
-	ClampSensitivityFromTextBox(OrbitSensitivityTextBox, CurrentOrbitSensitivity, 0.01f, 10.0f);
-	ClampSensitivityFromTextBox(ZoomSensitivityTextBox, CurrentZoomSensitivity, 1.0f, 10000.0f);
-
-	// Update all existing entities immediately
 	for (const TPair<FEntityID, TObjectPtr<ACesiumDISEntityActor>>& Pair : EntityActors)
 	{
 		if (Pair.Value)
@@ -942,7 +998,6 @@ void ACesiumDISDemoManager::ApplySensitivityValues()
 		}
 	}
 
-	// Persist to config file
 	if (UCesiumDISSettings* Settings = GetMutableDefault<UCesiumDISSettings>())
 	{
 		Settings->Camera.OrbitRotationSensitivity = CurrentOrbitSensitivity;
@@ -951,40 +1006,27 @@ void ACesiumDISDemoManager::ApplySensitivityValues()
 	}
 }
 
-void ACesiumDISDemoManager::ApplyOptionsPanelValues()
+void ACesiumDISDemoManager::ApplyVisualizationSettingsToEntities()
 {
-	if (ListenAddressTextBox.IsValid())
+	const UCesiumDISSettings* Defaults = GetDefault<UCesiumDISSettings>();
+	const bool bLabels = Defaults ? Defaults->Visualization.bShowLabels : true;
+	const bool bTrails = Defaults ? Defaults->Visualization.bShowTrails : false;
+	const int32 MaxTrailPoints = Defaults ? Defaults->Visualization.MaxTrailPointsPerEntity : 120;
+
+	for (const TPair<FEntityID, TObjectPtr<ACesiumDISEntityActor>>& Pair : EntityActors)
 	{
-		ListenAddress = ListenAddressTextBox->GetText().ToString().TrimStartAndEnd();
-		if (ListenAddress.IsEmpty())
+		if (Pair.Value)
 		{
-			ListenAddress = TEXT("0.0.0.0");
+			Pair.Value->SetVisualizationOptions(
+				bLabels, bTrails, MaxTrailPoints, bShowIcons, IconDistanceThresholdMeters);
 		}
 	}
 
-	if (UDPPortTextBox.IsValid())
+	if (UCesiumDISSettings* Settings = GetMutableDefault<UCesiumDISSettings>())
 	{
-		UDPPort = FMath::Clamp(FCString::Atoi(*UDPPortTextBox->GetText().ToString()), 1024, 65535);
-		UDPPortTextBox->SetText(FText::FromString(FString::FromInt(UDPPort)));
-	}
-
-	if (ExerciseIDTextBox.IsValid())
-	{
-		ExerciseID = FMath::Clamp(FCString::Atoi(*ExerciseIDTextBox->GetText().ToString()), 0, 255);
-		ExerciseIDTextBox->SetText(FText::FromString(FString::FromInt(ExerciseID)));
-	}
-
-	if (EntityTimeoutTextBox.IsValid())
-	{
-		EntityTimeoutSeconds = FMath::Max(FCString::Atof(*EntityTimeoutTextBox->GetText().ToString()), 1.0f);
-		EntityTimeoutTextBox->SetText(FText::FromString(FString::SanitizeFloat(EntityTimeoutSeconds, 0)));
-	}
-
-	ApplySensitivityValues();
-
-	if (DISGameManager)
-	{
-		DISGameManager->ExerciseID = ExerciseID;
+		Settings->Visualization.bShowIcons = bShowIcons;
+		Settings->Visualization.IconDistanceThresholdMeters = IconDistanceThresholdMeters;
+		Settings->SaveConfig();
 	}
 }
 
@@ -1201,7 +1243,11 @@ void ACesiumDISDemoManager::EnableUiInputMode()
 
 void ACesiumDISDemoManager::RestoreGameInputMode()
 {
-	const bool bAnyHudPanelVisible = StatusPanelWidget.IsValid() || EntitiesPanelWidget.IsValid() || SelectedEntityPanelWidget.IsValid();
+	const bool bAnyHudPanelVisible =
+		MainMenuWidget.IsValid()
+		|| StatusPanelWidget.IsValid()
+		|| EntitiesPanelWidget.IsValid()
+		|| SelectedEntityPanelWidget.IsValid();
 	if (bAnyHudPanelVisible)
 	{
 		ApplyGameAndUIInputMode();

@@ -1,7 +1,7 @@
 # 主机风格全屏主菜单设计规格
 
 日期：2026-07-20  
-状态：待审阅  
+状态：已实现（待 PIE 验收）  
 方案：C（独立 Slate 主菜单模块 + Manager 编排）
 
 ## 1. 背景与目标
@@ -180,3 +180,19 @@ struct FCesiumDISMainMenuSettings
 - 观感接近已确认主机风格预览（全屏覆盖、无边、宽内容、分类 + 设置行、文字 CTA）
 - 功能不丢失现 Options 能力
 - Manager 不再内嵌大段 Options 布局代码；主菜单可独立迭代
+
+## 11. 实现备注
+
+代码已在 `feature/main-menu` 落地，相关提交：
+
+| Commit | 说明 |
+|--------|------|
+| `2febfd0` | feat: add main menu settings types and style tokens |
+| `4bfa31a` | fix: align main menu movement mode cycle with DemoManager |
+| `9791c2f` | feat: add host-style SCesiumDISMainMenu slate widget |
+| `4ac25b9` | fix: use hover SBorder for editable main menu settings rows |
+| `3f9b35a` | feat: wire fullscreen main menu into DemoManager |
+| `24ba28b` | fix: restore stop/clear controls on combat HUD after Options removal |
+| `686af20` | polish: main menu visual fidelity pass |
+
+**PIE 验收（待人工）：** Agent 无法交互式跑完整 PIE。请在 `Content/Main.umap` 按规格 §8 / 计划 Task 5 清单逐项验收（启动毛玻璃、进入仿真、ESC 规则、设置生效、监听失败警告等）。

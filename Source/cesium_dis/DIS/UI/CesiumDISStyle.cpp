@@ -25,7 +25,7 @@ const FLinearColor CesiumDISStyle::ForceNeutralText(1.00f, 0.95f, 0.40f, 1.0f);
 const FLinearColor CesiumDISStyle::ForceUnknownText(0.85f, 0.85f, 0.85f, 1.0f);
 
 // ===== Main Menu =====
-const FLinearColor CesiumDISStyle::MainMenuOverlay(0.02f, 0.04f, 0.03f, 0.55f);
+const FLinearColor CesiumDISStyle::MainMenuOverlay(0.02f, 0.04f, 0.03f, 0.48f);
 const FLinearColor CesiumDISStyle::MainMenuTitle(0.96f, 0.97f, 0.94f, 1.0f);
 const FLinearColor CesiumDISStyle::MainMenuEyebrow(0.63f, 0.75f, 0.59f, 0.4f);
 const FLinearColor CesiumDISStyle::MainMenuCategoryDim(0.75f, 0.82f, 0.71f, 0.28f);

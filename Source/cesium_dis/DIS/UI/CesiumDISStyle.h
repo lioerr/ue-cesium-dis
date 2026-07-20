@@ -44,7 +44,7 @@ struct CESIUM_DIS_API CesiumDISStyle
     static FString GetForceText(uint8 ForceID);
 
     // ===== Main Menu =====
-    static const FLinearColor MainMenuOverlay;      // (0.02, 0.04, 0.03, 0.55)
+    static const FLinearColor MainMenuOverlay;      // (0.02, 0.04, 0.03, 0.48)
     static const FLinearColor MainMenuTitle;        // (0.96, 0.97, 0.94, 1)
     static const FLinearColor MainMenuEyebrow;      // (0.63, 0.75, 0.59, 0.4)
     static const FLinearColor MainMenuCategoryDim;  // (0.75, 0.82, 0.71, 0.28)

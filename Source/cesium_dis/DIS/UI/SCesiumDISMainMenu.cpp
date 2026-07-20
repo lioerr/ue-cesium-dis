@@ -15,10 +15,18 @@
 
 namespace CesiumDISMainMenuPrivate
 {
+	enum class ECorner
+	{
+		TopLeft,
+		TopRight,
+		BottomLeft,
+		BottomRight
+	};
+
 	static void ResolveLayoutMetrics(float& OutContentWidth, float& OutVerticalPadding)
 	{
 		OutContentWidth = CesiumDISStyle::MainMenuContentMaxWidth;
-		OutVerticalPadding = 64.f;
+		OutVerticalPadding = 80.f;
 
 		if (GEngine && GEngine->GameViewport)
 		{
@@ -32,9 +40,77 @@ namespace CesiumDISMainMenuPrivate
 			}
 			if (ViewportSize.Y > 0.f)
 			{
-				OutVerticalPadding = ViewportSize.Y * 0.07f;
+				OutVerticalPadding = FMath::Max(80.f, ViewportSize.Y * 0.10f);
 			}
 		}
+	}
+
+	static TSharedRef<SWidget> MakeCornerOrnament(ECorner Corner)
+	{
+		const FLinearColor LineColor(
+			CesiumDISStyle::MainMenuEyebrow.R,
+			CesiumDISStyle::MainMenuEyebrow.G,
+			CesiumDISStyle::MainMenuEyebrow.B,
+			0.22f);
+
+		const bool bTop = (Corner == ECorner::TopLeft || Corner == ECorner::TopRight);
+		const bool bLeft = (Corner == ECorner::TopLeft || Corner == ECorner::BottomLeft);
+
+		return SNew(SBox)
+			.WidthOverride(48.f)
+			.HeightOverride(48.f)
+			[
+				SNew(SOverlay)
+
+				+ SOverlay::Slot()
+				.HAlign(HAlign_Fill)
+				.VAlign(bTop ? VAlign_Top : VAlign_Bottom)
+				[
+					SNew(SBox)
+					.HeightOverride(1.f)
+					[
+						SNew(SBorder)
+						.BorderImage(FCoreStyle::Get().GetBrush("WhiteBrush"))
+						.BorderBackgroundColor(LineColor)
+						.Padding(0.f)
+					]
+				]
+
+				+ SOverlay::Slot()
+				.HAlign(bLeft ? HAlign_Left : HAlign_Right)
+				.VAlign(VAlign_Fill)
+				[
+					SNew(SBox)
+					.WidthOverride(1.f)
+					[
+						SNew(SBorder)
+						.BorderImage(FCoreStyle::Get().GetBrush("WhiteBrush"))
+						.BorderBackgroundColor(LineColor)
+						.Padding(0.f)
+					]
+				]
+			];
+	}
+
+	static TSharedRef<SBorder> MakeHoverRowBorder(TSharedRef<SWidget> Content)
+	{
+		const TSharedRef<SBorder> RowBorder =
+			SNew(SBorder)
+			.BorderImage(FCoreStyle::Get().GetBrush("WhiteBrush"))
+			.BorderBackgroundColor(FLinearColor::Transparent)
+			.Padding(FMargin(20.f, 18.f))
+			[
+				Content
+			];
+
+		RowBorder->SetBorderBackgroundColor(TAttribute<FSlateColor>::Create([RowBorder]()
+		{
+			return FSlateColor(RowBorder->IsHovered()
+				? CesiumDISStyle::MainMenuRowHover
+				: FLinearColor::Transparent);
+		}));
+
+		return RowBorder;
 	}
 }
 
@@ -46,10 +122,12 @@ void SCesiumDISMainMenu::Construct(const FArguments& InArgs)
 	ActiveCategory = ECesiumDISMainMenuCategory::Network;
 
 	float ContentWidth = CesiumDISStyle::MainMenuContentMaxWidth;
-	float VerticalPadding = 64.f;
+	float VerticalPadding = 80.f;
 	CesiumDISMainMenuPrivate::ResolveLayoutMetrics(ContentWidth, VerticalPadding);
 
 	ChildSlot
+	.HAlign(HAlign_Fill)
+	.VAlign(VAlign_Fill)
 	[
 		SNew(SOverlay)
 
@@ -68,6 +146,38 @@ void SCesiumDISMainMenu::Construct(const FArguments& InArgs)
 		]
 
 		+ SOverlay::Slot()
+		.HAlign(HAlign_Left)
+		.VAlign(VAlign_Top)
+		.Padding(FMargin(36.f))
+		[
+			CesiumDISMainMenuPrivate::MakeCornerOrnament(CesiumDISMainMenuPrivate::ECorner::TopLeft)
+		]
+
+		+ SOverlay::Slot()
+		.HAlign(HAlign_Right)
+		.VAlign(VAlign_Top)
+		.Padding(FMargin(36.f))
+		[
+			CesiumDISMainMenuPrivate::MakeCornerOrnament(CesiumDISMainMenuPrivate::ECorner::TopRight)
+		]
+
+		+ SOverlay::Slot()
+		.HAlign(HAlign_Left)
+		.VAlign(VAlign_Bottom)
+		.Padding(FMargin(36.f))
+		[
+			CesiumDISMainMenuPrivate::MakeCornerOrnament(CesiumDISMainMenuPrivate::ECorner::BottomLeft)
+		]
+
+		+ SOverlay::Slot()
+		.HAlign(HAlign_Right)
+		.VAlign(VAlign_Bottom)
+		.Padding(FMargin(36.f))
+		[
+			CesiumDISMainMenuPrivate::MakeCornerOrnament(CesiumDISMainMenuPrivate::ECorner::BottomRight)
+		]
+
+		+ SOverlay::Slot()
 		.HAlign(HAlign_Center)
 		.VAlign(VAlign_Fill)
 		.Padding(FMargin(0.f, VerticalPadding, 0.f, VerticalPadding))
@@ -79,7 +189,7 @@ void SCesiumDISMainMenu::Construct(const FArguments& InArgs)
 
 				+ SVerticalBox::Slot()
 				.AutoHeight()
-				.Padding(FMargin(8.f, 0.f, 0.f, 6.f))
+				.Padding(FMargin(8.f, 0.f, 0.f, 8.f))
 				[
 					SNew(STextBlock)
 					.Text(FText::FromString(TEXT("CESIUM DIS")))
@@ -89,17 +199,17 @@ void SCesiumDISMainMenu::Construct(const FArguments& InArgs)
 
 				+ SVerticalBox::Slot()
 				.AutoHeight()
-				.Padding(FMargin(4.f, 0.f, 0.f, 36.f))
+				.Padding(FMargin(4.f, 0.f, 0.f, 48.f))
 				[
 					SNew(STextBlock)
 					.Text(FText::FromString(TEXT("作战指挥")))
 					.ColorAndOpacity(CesiumDISStyle::MainMenuTitle)
-					.Font(FCoreStyle::GetDefaultFontStyle("Bold", 40))
+					.Font(FCoreStyle::GetDefaultFontStyle("Bold", 42))
 				]
 
 				+ SVerticalBox::Slot()
 				.AutoHeight()
-				.Padding(FMargin(0.f, 0.f, 0.f, 28.f))
+				.Padding(FMargin(0.f, 0.f, 0.f, 40.f))
 				[
 					BuildCategoryBar()
 				]
@@ -141,7 +251,7 @@ void SCesiumDISMainMenu::Construct(const FArguments& InArgs)
 				+ SVerticalBox::Slot()
 				.AutoHeight()
 				.HAlign(HAlign_Left)
-				.Padding(FMargin(4.f, 40.f, 0.f, 0.f))
+				.Padding(FMargin(4.f, 48.f, 0.f, 0.f))
 				[
 					SNew(SButton)
 					.ButtonStyle(FCoreStyle::Get(), "NoBorder")
@@ -227,14 +337,14 @@ TSharedRef<SWidget> SCesiumDISMainMenu::BuildCategoryBar()
 
 		+ SHorizontalBox::Slot()
 		.AutoWidth()
-		.Padding(FMargin(0.f, 0.f, 48.f, 0.f))
+		.Padding(FMargin(0.f, 0.f, 64.f, 0.f))
 		[
 			MakeCategoryButton(FText::FromString(TEXT("网络接收")), ECesiumDISMainMenuCategory::Network)
 		]
 
 		+ SHorizontalBox::Slot()
 		.AutoWidth()
-		.Padding(FMargin(0.f, 0.f, 48.f, 0.f))
+		.Padding(FMargin(0.f, 0.f, 64.f, 0.f))
 		[
 			MakeCategoryButton(FText::FromString(TEXT("相机控制")), ECesiumDISMainMenuCategory::Camera)
 		]
@@ -325,82 +435,9 @@ TSharedRef<SWidget> SCesiumDISMainMenu::BuildVisualList()
 				FCesiumDISMainMenuSettings::MovementModeDisplayText(Settings.MovementMode) + TEXT("  ›"));
 		});
 
-	return SNew(SVerticalBox)
-
-		+ SVerticalBox::Slot().AutoHeight()
-		[
-			SNew(SButton)
-			.ButtonStyle(FCoreStyle::Get(), "NoBorder")
-			.ContentPadding(FMargin(20.f, 18.f))
-			.OnClicked(this, &SCesiumDISMainMenu::OnToggleIcons)
-			.Cursor(EMouseCursor::Hand)
-			[
-				SNew(SHorizontalBox)
-
-				+ SHorizontalBox::Slot()
-				.FillWidth(1.f)
-				.VAlign(VAlign_Center)
-				[
-					SNew(STextBlock)
-					.Text(FText::FromString(TEXT("远距显示图标")))
-					.ColorAndOpacity(CesiumDISStyle::DimText)
-					.Font(FCoreStyle::GetDefaultFontStyle("Regular", 16))
-				]
-
-				+ SHorizontalBox::Slot()
-				.AutoWidth()
-				.VAlign(VAlign_Center)
-				[
-					IconsValue
-				]
-			]
-		]
-
-		+ SVerticalBox::Slot().AutoHeight()
-		[
-			BuildSettingsRow(
-				FText::FromString(TEXT("图标切换距离")),
-				BuildEditableValue(IconDistanceEdit, FString::SanitizeFloat(Settings.IconDistanceThresholdMeters)))
-		]
-
-		+ SVerticalBox::Slot().AutoHeight()
-		[
-			SNew(SButton)
-			.ButtonStyle(FCoreStyle::Get(), "NoBorder")
-			.ContentPadding(FMargin(20.f, 18.f))
-			.OnClicked(this, &SCesiumDISMainMenu::OnCycleMovement)
-			.Cursor(EMouseCursor::Hand)
-			[
-				SNew(SHorizontalBox)
-
-				+ SHorizontalBox::Slot()
-				.FillWidth(1.f)
-				.VAlign(VAlign_Center)
-				[
-					SNew(STextBlock)
-					.Text(FText::FromString(TEXT("运动模式")))
-					.ColorAndOpacity(CesiumDISStyle::DimText)
-					.Font(FCoreStyle::GetDefaultFontStyle("Regular", 16))
-				]
-
-				+ SHorizontalBox::Slot()
-				.AutoWidth()
-				.VAlign(VAlign_Center)
-				[
-					MovementValue
-				]
-			]
-		];
-}
-
-TSharedRef<SWidget> SCesiumDISMainMenu::BuildSettingsRow(const FText& Label, TSharedRef<SWidget> Right)
-{
-	const TSharedRef<SBorder> RowBorder =
-		SNew(SBorder)
-		.BorderImage(FCoreStyle::Get().GetBrush("WhiteBrush"))
-		.BorderBackgroundColor(FLinearColor::Transparent)
-		.Padding(FMargin(20.f, 18.f))
-		[
+	auto MakeToggleRow = [](const FText& Label, TSharedRef<SWidget> Right, FOnClicked OnClicked) -> TSharedRef<SWidget>
+	{
+		const TSharedRef<SWidget> RowContent =
 			SNew(SHorizontalBox)
 
 			+ SHorizontalBox::Slot()
@@ -418,17 +455,67 @@ TSharedRef<SWidget> SCesiumDISMainMenu::BuildSettingsRow(const FText& Label, TSh
 			.VAlign(VAlign_Center)
 			[
 				Right
-			]
+			];
+
+		return SNew(SButton)
+			.ButtonStyle(FCoreStyle::Get(), "NoBorder")
+			.ContentPadding(0.f)
+			.OnClicked(OnClicked)
+			.Cursor(EMouseCursor::Hand)
+			[
+				CesiumDISMainMenuPrivate::MakeHoverRowBorder(RowContent)
+			];
+	};
+
+	return SNew(SVerticalBox)
+
+		+ SVerticalBox::Slot().AutoHeight()
+		[
+			MakeToggleRow(
+				FText::FromString(TEXT("远距显示图标")),
+				IconsValue,
+				FOnClicked::CreateSP(this, &SCesiumDISMainMenu::OnToggleIcons))
+		]
+
+		+ SVerticalBox::Slot().AutoHeight()
+		[
+			BuildSettingsRow(
+				FText::FromString(TEXT("图标切换距离")),
+				BuildEditableValue(IconDistanceEdit, FString::SanitizeFloat(Settings.IconDistanceThresholdMeters)))
+		]
+
+		+ SVerticalBox::Slot().AutoHeight()
+		[
+			MakeToggleRow(
+				FText::FromString(TEXT("运动模式")),
+				MovementValue,
+				FOnClicked::CreateSP(this, &SCesiumDISMainMenu::OnCycleMovement))
+		];
+}
+
+TSharedRef<SWidget> SCesiumDISMainMenu::BuildSettingsRow(const FText& Label, TSharedRef<SWidget> Right)
+{
+	const TSharedRef<SWidget> RowContent =
+		SNew(SHorizontalBox)
+
+		+ SHorizontalBox::Slot()
+		.FillWidth(1.f)
+		.VAlign(VAlign_Center)
+		[
+			SNew(STextBlock)
+			.Text(Label)
+			.ColorAndOpacity(CesiumDISStyle::DimText)
+			.Font(FCoreStyle::GetDefaultFontStyle("Regular", 16))
+		]
+
+		+ SHorizontalBox::Slot()
+		.AutoWidth()
+		.VAlign(VAlign_Center)
+		[
+			Right
 		];
 
-	RowBorder->SetBorderBackgroundColor(TAttribute<FSlateColor>::Create([RowBorder]()
-	{
-		return FSlateColor(RowBorder->IsHovered()
-			? CesiumDISStyle::MainMenuRowHover
-			: FLinearColor::Transparent);
-	}));
-
-	return RowBorder;
+	return CesiumDISMainMenuPrivate::MakeHoverRowBorder(RowContent);
 }
 
 TSharedRef<SWidget> SCesiumDISMainMenu::BuildEditableValue(TSharedPtr<SEditableText>& OutBox, const FString& Initial)

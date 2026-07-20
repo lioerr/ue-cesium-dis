@@ -395,10 +395,11 @@ TSharedRef<SWidget> SCesiumDISMainMenu::BuildVisualList()
 
 TSharedRef<SWidget> SCesiumDISMainMenu::BuildSettingsRow(const FText& Label, TSharedRef<SWidget> Right)
 {
-	return SNew(SButton)
-		.ButtonStyle(FCoreStyle::Get(), "NoBorder")
-		.ContentPadding(FMargin(20.f, 18.f))
-		.Cursor(EMouseCursor::Default)
+	const TSharedRef<SBorder> RowBorder =
+		SNew(SBorder)
+		.BorderImage(FCoreStyle::Get().GetBrush("WhiteBrush"))
+		.BorderBackgroundColor(FLinearColor::Transparent)
+		.Padding(FMargin(20.f, 18.f))
 		[
 			SNew(SHorizontalBox)
 
@@ -419,6 +420,15 @@ TSharedRef<SWidget> SCesiumDISMainMenu::BuildSettingsRow(const FText& Label, TSh
 				Right
 			]
 		];
+
+	RowBorder->SetBorderBackgroundColor(TAttribute<FSlateColor>::Create([RowBorder]()
+	{
+		return FSlateColor(RowBorder->IsHovered()
+			? CesiumDISStyle::MainMenuRowHover
+			: FLinearColor::Transparent);
+	}));
+
+	return RowBorder;
 }
 
 TSharedRef<SWidget> SCesiumDISMainMenu::BuildEditableValue(TSharedPtr<SEditableText>& OutBox, const FString& Initial)

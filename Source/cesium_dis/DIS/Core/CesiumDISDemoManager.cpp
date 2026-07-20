@@ -987,6 +987,35 @@ FReply ACesiumDISDemoManager::HandleDeselectEntityClicked()
 	return FReply::Handled();
 }
 
+FReply ACesiumDISDemoManager::HandleStopListeningClicked()
+{
+	StopListening();
+	return FReply::Handled();
+}
+
+FReply ACesiumDISDemoManager::HandleClearEntitiesClicked()
+{
+	for (const TPair<FEntityID, TObjectPtr<ACesiumDISEntityActor>>& Pair : EntityActors)
+	{
+		if (Pair.Value)
+		{
+			Pair.Value->SetSelected(false);
+		}
+	}
+	ClearEntities();
+	bHasSelectedEntity = false;
+	if (CameraRig)
+	{
+		CameraRig->RestoreFreeView(GetWorld() ? GetWorld()->GetFirstPlayerController() : nullptr);
+	}
+	HideSelectedEntityPanel();
+	if (EntityListViewWidget.IsValid())
+	{
+		EntityListViewWidget->ClearSelection();
+	}
+	return FReply::Handled();
+}
+
 void ACesiumDISDemoManager::ApplySensitivityValues()
 {
 	for (const TPair<FEntityID, TObjectPtr<ACesiumDISEntityActor>>& Pair : EntityActors)
@@ -1208,6 +1237,16 @@ void ACesiumDISDemoManager::CreateEntitiesPanel()
 							[
 								MakeTacticalButton(TEXT("取消选中"), CesiumDISStyle::WarningRed,
 									FOnClicked::CreateUObject(this, &ACesiumDISDemoManager::HandleDeselectEntityClicked))
+							]
+							+ SUniformGridPanel::Slot(0, 2)
+							[
+								MakeTacticalButton(TEXT("停止接收"), CesiumDISStyle::WarningRed,
+									FOnClicked::CreateUObject(this, &ACesiumDISDemoManager::HandleStopListeningClicked))
+							]
+							+ SUniformGridPanel::Slot(1, 2)
+							[
+								MakeTacticalButton(TEXT("清除实体"), CesiumDISStyle::WarningRed,
+									FOnClicked::CreateUObject(this, &ACesiumDISDemoManager::HandleClearEntitiesClicked))
 							]
 						]
 					]

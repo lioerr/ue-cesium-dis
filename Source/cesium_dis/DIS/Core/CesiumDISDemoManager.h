@@ -124,6 +124,8 @@ private:
 	FReply HandleFreeViewClicked();
 	FReply HandleFocusSelectedEntityClicked();
 	FReply HandleDeselectEntityClicked();
+	FReply HandleStopListeningClicked();
+	FReply HandleClearEntitiesClicked();
 	void ApplySensitivityValues();
 	void ApplyVisualizationSettingsToEntities();
 

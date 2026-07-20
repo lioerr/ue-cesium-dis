@@ -35,7 +35,7 @@ struct FCesiumDISMainMenuSettings
 
 	static ECesiumDISMovementMode CycleMovementMode(ECesiumDISMovementMode Mode)
 	{
-		// Match ACesiumDISDemoManager::HandleCycleMovementModeClicked order.
+		// Cycle: RawPDU -> DeadReckoning -> DeadReckoningSmoothed -> RawPDU.
 		switch (Mode)
 		{
 		case ECesiumDISMovementMode::RawPDU: return ECesiumDISMovementMode::DeadReckoning;

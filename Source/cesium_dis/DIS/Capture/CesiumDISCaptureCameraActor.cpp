@@ -1,4 +1,5 @@
 #include "CesiumDISCaptureCameraActor.h"
+#include "CesiumGlobeAnchorComponent.h"
 #include "Components/SceneCaptureComponent2D.h"
 #include "Engine/TextureRenderTarget2D.h"
 
@@ -14,6 +15,10 @@ ACesiumDISCaptureCameraActor::ACesiumDISCaptureCameraActor()
 	SceneCapture->bCaptureOnMovement = false;
 	SceneCapture->PrimitiveRenderMode = ESceneCapturePrimitiveRenderMode::PRM_RenderScenePrimitives;
 	SceneCapture->CaptureSource = ESceneCaptureSource::SCS_FinalColorLDR;
+
+	GlobeAnchor = CreateDefaultSubobject<UCesiumGlobeAnchorComponent>(TEXT("CesiumGlobeAnchor"));
+	GlobeAnchor->SetAdjustOrientationForGlobeWhenMoving(false);
+	GlobeAnchor->SetTeleportWhenUpdatingTransform(true);
 }
 
 void ACesiumDISCaptureCameraActor::EnsureRenderTarget(int32 Width, int32 Height)

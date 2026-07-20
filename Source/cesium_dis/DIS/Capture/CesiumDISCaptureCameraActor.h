@@ -4,6 +4,7 @@
 #include "GameFramework/Actor.h"
 #include "CesiumDISCaptureCameraActor.generated.h"
 
+class UCesiumGlobeAnchorComponent;
 class USceneCaptureComponent2D;
 class UTextureRenderTarget2D;
 
@@ -20,7 +21,12 @@ public:
 	void CaptureNow();
 	UTextureRenderTarget2D* GetRenderTarget() const { return RenderTarget; }
 
+	UCesiumGlobeAnchorComponent* GetGlobeAnchor() const { return GlobeAnchor; }
+
 protected:
+	UPROPERTY(VisibleAnywhere)
+	TObjectPtr<UCesiumGlobeAnchorComponent> GlobeAnchor;
+
 	UPROPERTY(VisibleAnywhere)
 	TObjectPtr<USceneCaptureComponent2D> SceneCapture;
 

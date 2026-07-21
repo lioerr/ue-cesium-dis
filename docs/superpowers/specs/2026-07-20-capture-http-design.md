@@ -1,7 +1,7 @@
 # 运行时 HTTP 离屏拍照服务设计
 
 日期：2026-07-20  
-状态：待审阅  
+状态：已实现（待 PIE 验收）  
 方案：A（GameInstance 子系统 + SceneCapture2D + UE HttpServer）
 
 ## 1. 背景与目标

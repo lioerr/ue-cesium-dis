@@ -2,6 +2,7 @@
 
 #include "CoreMinimal.h"
 #include "CesiumDISCaptureTypes.h"
+#include "Containers/Ticker.h"
 #include "Engine/World.h"
 #include "HttpRequestHandler.h"
 #include "HttpRouteHandle.h"
@@ -25,9 +26,11 @@ public:
 private:
 	void OnPostWorldInit(UWorld* World, const UWorld::InitializationValues IVS);
 	void OnWorldCleanup(UWorld* World, bool bSessionEnded, bool bCleanupResources);
+	bool TickRetryStart(float DeltaTime);
 
 	void TryStartHttp(UWorld* World);
 	void StopHttp();
+	bool IsShuttingDown();
 
 	bool HandleCaptureRequest(const FHttpServerRequest& Request, const FHttpResultCallback& OnComplete);
 
@@ -44,8 +47,10 @@ private:
 	FHttpRouteHandle RouteHandle;
 	int32 ListeningPort = 0;
 	bool bListening = false;
-	volatile int32 bBusy = 0;
+	int32 bBusy = 0;
+	int32 bShuttingDown = 0;
 
 	FDelegateHandle PostWorldInitHandle;
 	FDelegateHandle WorldCleanupHandle;
+	FTSTicker::FDelegateHandle TickerHandle;
 };

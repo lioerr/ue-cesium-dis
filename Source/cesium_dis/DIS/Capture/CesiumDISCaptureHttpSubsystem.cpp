@@ -74,6 +74,9 @@ void UCesiumDISCaptureHttpSubsystem::Initialize(FSubsystemCollectionBase& Collec
 	TickerHandle = FTSTicker::GetCoreTicker().AddTicker(
 		FTickerDelegate::CreateUObject(this, &UCesiumDISCaptureHttpSubsystem::TickRetryStart),
 		0.5f);
+
+	UE_LOG(LogCesiumDISCaptureHttp, Log, TEXT("Capture HTTP subsystem initialized (ticker armed)"));
+	UE_LOG(LogTemp, Log, TEXT("CesiumDISCaptureHttpSubsystem::Initialize"));
 }
 
 void UCesiumDISCaptureHttpSubsystem::Deinitialize()
@@ -84,7 +87,7 @@ void UCesiumDISCaptureHttpSubsystem::Deinitialize()
 		TickerHandle.Reset();
 	}
 
-	StopHttp();
+	StopHttp(true);
 
 	if (PostWorldInitHandle.IsValid())
 	{
@@ -104,6 +107,8 @@ void UCesiumDISCaptureHttpSubsystem::Deinitialize()
 void UCesiumDISCaptureHttpSubsystem::OnPostWorldInit(UWorld* World, const UWorld::InitializationValues IVS)
 {
 	(void)IVS;
+	// A prior world cleanup may have stopped the listener; allow restart on the new game world.
+	FPlatformAtomics::InterlockedExchange(&bShuttingDown, 0);
 	TryStartHttp(World);
 }
 
@@ -113,7 +118,7 @@ void UCesiumDISCaptureHttpSubsystem::OnWorldCleanup(UWorld* World, bool bSession
 	(void)bCleanupResources;
 	if (World && World->IsGameWorld())
 	{
-		StopHttp();
+		StopHttp(false);
 	}
 }
 
@@ -127,6 +132,16 @@ bool UCesiumDISCaptureHttpSubsystem::TickRetryStart(float DeltaTime)
 	if (UWorld* World = ResolveGameWorld())
 	{
 		TryStartHttp(World);
+	}
+	else
+	{
+		static double LastWarnSeconds = 0.0;
+		const double Now = FPlatformTime::Seconds();
+		if ((Now - LastWarnSeconds) > 5.0)
+		{
+			LastWarnSeconds = Now;
+			UE_LOG(LogTemp, Warning, TEXT("Capture HTTP: no game world with CesiumGeoreference yet"));
+		}
 	}
 	return true;
 }
@@ -151,7 +166,7 @@ void UCesiumDISCaptureHttpSubsystem::TryStartHttp(UWorld* World)
 
 	if (!ACesiumGeoreference::GetDefaultGeoreference(World))
 	{
-		UE_LOG(LogCesiumDISCaptureHttp, Verbose, TEXT("Capture HTTP waiting for CesiumGeoreference"));
+		UE_LOG(LogCesiumDISCaptureHttp, Log, TEXT("Capture HTTP waiting for CesiumGeoreference in world %s"), *GetNameSafe(World));
 		return;
 	}
 
@@ -172,8 +187,6 @@ void UCesiumDISCaptureHttpSubsystem::TryStartHttp(UWorld* World)
 		bListening = false;
 		ListeningPort = 0;
 	}
-
-	FPlatformAtomics::InterlockedExchange(&bShuttingDown, 0);
 
 	const int32 Port = Settings->CaptureHttp.Port;
 	FHttpServerModule& HttpModule = FHttpServerModule::Get();
@@ -207,9 +220,12 @@ void UCesiumDISCaptureHttpSubsystem::TryStartHttp(UWorld* World)
 		Settings->CaptureHttp.bBindLocalhostOnly ? TEXT("on") : TEXT("off"));
 }
 
-void UCesiumDISCaptureHttpSubsystem::StopHttp()
+void UCesiumDISCaptureHttpSubsystem::StopHttp(bool bPermanent)
 {
-	FPlatformAtomics::InterlockedExchange(&bShuttingDown, 1);
+	if (bPermanent)
+	{
+		FPlatformAtomics::InterlockedExchange(&bShuttingDown, 1);
+	}
 
 	if (HttpRouter.IsValid() && RouteHandle.IsValid())
 	{
@@ -220,11 +236,14 @@ void UCesiumDISCaptureHttpSubsystem::StopHttp()
 	ListeningPort = 0;
 	bListening = false;
 
-	// Wait for in-flight capture so serial lock and game-thread work finish before teardown.
-	const double StartSeconds = FPlatformTime::Seconds();
-	while (FPlatformAtomics::AtomicRead(&bBusy) != 0 && (FPlatformTime::Seconds() - StartSeconds) < 35.0)
+	if (bPermanent)
 	{
-		FPlatformProcess::Sleep(0.05f);
+		// Wait for in-flight capture so serial lock and game-thread work finish before teardown.
+		const double StartSeconds = FPlatformTime::Seconds();
+		while (FPlatformAtomics::AtomicRead(&bBusy) != 0 && (FPlatformTime::Seconds() - StartSeconds) < 35.0)
+		{
+			FPlatformProcess::Sleep(0.05f);
+		}
 	}
 }
 
@@ -443,7 +462,7 @@ bool UCesiumDISCaptureHttpSubsystem::HandleCaptureRequest(
 	TWeakObjectPtr<UWorld> WeakWorld(World);
 	const FCesiumDISCaptureRequest RequestCopy = ParsedRequest;
 
-	AsyncTask(ENamedThreads::GameThread, [WeakThis, WeakService, WeakWorld, RequestCopy, Promise]()
+	auto RunCapture = [WeakThis, WeakService, WeakWorld, RequestCopy, Promise]()
 	{
 		FCesiumDISCaptureResult Result;
 		UWorld* WorldPtr = WeakWorld.Get();
@@ -459,7 +478,18 @@ bool UCesiumDISCaptureHttpSubsystem::HandleCaptureRequest(
 
 		Result = ServicePtr->Capture(WorldPtr, RequestCopy);
 		Promise->SetValue(Result);
-	});
+	};
+
+	// HttpServer may invoke handlers on the game thread. Never AsyncTask+Wait on the same
+	// thread — that deadlocks the Capture work behind this WaitFor.
+	if (IsInGameThread())
+	{
+		RunCapture();
+	}
+	else
+	{
+		AsyncTask(ENamedThreads::GameThread, MoveTemp(RunCapture));
+	}
 
 	const bool bCompleted = Future.WaitFor(FTimespan::FromSeconds(30.0));
 	if (!bCompleted)
@@ -468,8 +498,11 @@ bool UCesiumDISCaptureHttpSubsystem::HandleCaptureRequest(
 		{
 			OnComplete(MakeJsonError(500, TEXT("capture timeout")));
 		}
-		// Keep serial lock until the game-thread capture actually finishes.
-		Future.Wait();
+		// Bound wait so a hung Capture cannot pin the serial lock forever.
+		if (!Future.WaitFor(FTimespan::FromSeconds(5.0)))
+		{
+			UE_LOG(LogCesiumDISCaptureHttp, Error, TEXT("Capture still incomplete after timeout; releasing busy lock"));
+		}
 		FPlatformAtomics::InterlockedExchange(&bBusy, 0);
 		return true;
 	}

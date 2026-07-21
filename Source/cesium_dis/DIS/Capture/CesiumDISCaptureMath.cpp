@@ -17,7 +17,7 @@ FVector FCesiumDISCaptureMath::EnuVectorToEsu(const FVector& Enu)
 FRotator FCesiumDISCaptureMath::EnuQuatToEsuRotator(const FQuat& CamToEnu)
 {
 	// R_esu = T * R_enu, T = diag(1,-1,1)
-	const FMatrix R_enu(CamToEnu);
+	const FMatrix R_enu = CamToEnu.ToMatrix();
 	const FMatrix T(
 		FPlane(1, 0, 0, 0),
 		FPlane(0, -1, 0, 0),

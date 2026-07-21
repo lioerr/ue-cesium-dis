@@ -29,7 +29,8 @@ private:
 	bool TickRetryStart(float DeltaTime);
 
 	void TryStartHttp(UWorld* World);
-	void StopHttp();
+	/** @param bPermanent When true (Deinitialize), reject new captures; world cleanup uses false so HTTP can restart. */
+	void StopHttp(bool bPermanent);
 	bool IsShuttingDown();
 
 	bool HandleCaptureRequest(const FHttpServerRequest& Request, const FHttpResultCallback& OnComplete);

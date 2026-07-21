@@ -9,6 +9,7 @@
 #include "IImageWrapper.h"
 #include "IImageWrapperModule.h"
 #include "Modules/ModuleManager.h"
+#include "RenderingThread.h"
 #include "TextureResource.h"
 
 ACesiumGeoreference* UCesiumDISCaptureService::ResolveGeoreference(UWorld* World) const
@@ -144,7 +145,12 @@ FCesiumDISCaptureResult UCesiumDISCaptureService::Capture(
 		CaptureActor->GetActorLocation(),
 		CaptureActor->GetActorRotation(),
 		HFov);
+
+	UE_LOG(LogTemp, Log, TEXT("Capture HTTP: capturing %dx%d fov=%.2f at LLH=(%.6f,%.6f,%.2f)"),
+		Merged.Width, Merged.Height, HFov, Merged.Lat, Merged.Lon, Merged.Alt);
+
 	CaptureActor->CaptureNow();
+	FlushRenderingCommands();
 
 	UTextureRenderTarget2D* RenderTarget = CaptureActor->GetRenderTarget();
 	if (!EncodeRenderTarget(
@@ -155,10 +161,12 @@ FCesiumDISCaptureResult UCesiumDISCaptureService::Capture(
 		Result.ContentType,
 		Result.Error))
 	{
+		UE_LOG(LogTemp, Error, TEXT("Capture HTTP: encode failed: %s"), *Result.Error);
 		Result.HttpStatus = 500;
 		return Result;
 	}
 
+	UE_LOG(LogTemp, Log, TEXT("Capture HTTP: success bytes=%d type=%s"), Result.ImageBytes.Num(), *Result.ContentType);
 	Result.bSuccess = true;
 	Result.HttpStatus = 200;
 	return Result;

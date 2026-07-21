@@ -1,0 +1,415 @@
+#include "CesiumDISCaptureHttpSubsystem.h"
+
+#include "Async/Async.h"
+#include "CesiumDISCaptureMath.h"
+#include "CesiumDISCaptureService.h"
+#include "CesiumDISSettings.h"
+#include "CesiumGeoreference.h"
+#include "Dom/JsonObject.h"
+#include "Engine/Engine.h"
+#include "Engine/World.h"
+#include "HttpPath.h"
+#include "HttpServerModule.h"
+#include "HttpServerRequest.h"
+#include "HttpServerResponse.h"
+#include "IHttpRouter.h"
+#include "IPAddress.h"
+#include "Misc/FileHelper.h"
+#include "Serialization/JsonReader.h"
+#include "Serialization/JsonSerializer.h"
+
+DEFINE_LOG_CATEGORY_STATIC(LogCesiumDISCaptureHttp, Log, All);
+
+namespace CesiumDISCaptureHttpPrivate
+{
+	EHttpServerResponseCodes ToResponseCode(int32 HttpStatus)
+	{
+		return static_cast<EHttpServerResponseCodes>(HttpStatus);
+	}
+
+	FString EscapeJsonString(const FString& In)
+	{
+		FString Out;
+		Out.Reserve(In.Len() + 8);
+		for (TCHAR Ch : In)
+		{
+			switch (Ch)
+			{
+			case TCHAR('\\'):
+				Out += TEXT("\\\\");
+				break;
+			case TCHAR('"'):
+				Out += TEXT("\\\"");
+				break;
+			case TCHAR('\n'):
+				Out += TEXT("\\n");
+				break;
+			case TCHAR('\r'):
+				Out += TEXT("\\r");
+				break;
+			case TCHAR('\t'):
+				Out += TEXT("\\t");
+				break;
+			default:
+				Out.AppendChar(Ch);
+				break;
+			}
+		}
+		return Out;
+	}
+}
+
+void UCesiumDISCaptureHttpSubsystem::Initialize(FSubsystemCollectionBase& Collection)
+{
+	Super::Initialize(Collection);
+
+	Service = NewObject<UCesiumDISCaptureService>(this);
+	PostWorldInitHandle = FWorldDelegates::OnPostWorldInitialization.AddUObject(
+		this,
+		&UCesiumDISCaptureHttpSubsystem::OnPostWorldInit);
+	WorldCleanupHandle = FWorldDelegates::OnWorldCleanup.AddUObject(
+		this,
+		&UCesiumDISCaptureHttpSubsystem::OnWorldCleanup);
+}
+
+void UCesiumDISCaptureHttpSubsystem::Deinitialize()
+{
+	StopHttp();
+
+	if (PostWorldInitHandle.IsValid())
+	{
+		FWorldDelegates::OnPostWorldInitialization.Remove(PostWorldInitHandle);
+		PostWorldInitHandle.Reset();
+	}
+	if (WorldCleanupHandle.IsValid())
+	{
+		FWorldDelegates::OnWorldCleanup.Remove(WorldCleanupHandle);
+		WorldCleanupHandle.Reset();
+	}
+
+	Service = nullptr;
+	Super::Deinitialize();
+}
+
+void UCesiumDISCaptureHttpSubsystem::OnPostWorldInit(UWorld* World, const UWorld::InitializationValues IVS)
+{
+	TryStartHttp(World);
+}
+
+void UCesiumDISCaptureHttpSubsystem::OnWorldCleanup(UWorld* World, bool bSessionEnded, bool bCleanupResources)
+{
+	(void)World;
+	(void)bSessionEnded;
+	(void)bCleanupResources;
+	StopHttp();
+}
+
+void UCesiumDISCaptureHttpSubsystem::TryStartHttp(UWorld* World)
+{
+	const UCesiumDISSettings* Settings = GetDefault<UCesiumDISSettings>();
+	if (!Settings || !Settings->CaptureHttp.bEnableCaptureHttp)
+	{
+		return;
+	}
+
+	if (!World || !World->IsGameWorld())
+	{
+		return;
+	}
+
+	if (!ACesiumGeoreference::GetDefaultGeoreference(World))
+	{
+		UE_LOG(LogCesiumDISCaptureHttp, Verbose, TEXT("Capture HTTP waiting for CesiumGeoreference"));
+		return;
+	}
+
+	if (bListening && ListeningPort == Settings->CaptureHttp.Port)
+	{
+		return;
+	}
+
+	StopHttp();
+
+	const int32 Port = Settings->CaptureHttp.Port;
+	FHttpServerModule& HttpModule = FHttpServerModule::Get();
+	HttpRouter = HttpModule.GetHttpRouter(static_cast<uint32>(Port));
+	if (!HttpRouter.IsValid())
+	{
+		UE_LOG(LogCesiumDISCaptureHttp, Error, TEXT("Failed to get HTTP router on port %d"), Port);
+		return;
+	}
+
+	RouteHandle = HttpRouter->BindRoute(
+		FHttpPath(TEXT("/capture")),
+		EHttpServerRequestVerbs::VERB_POST,
+		FHttpRequestHandler::CreateUObject(this, &UCesiumDISCaptureHttpSubsystem::HandleCaptureRequest));
+
+	if (!RouteHandle.IsValid())
+	{
+		UE_LOG(LogCesiumDISCaptureHttp, Error, TEXT("Failed to bind POST /capture on port %d"), Port);
+		HttpRouter.Reset();
+		return;
+	}
+
+	HttpModule.StartAllListeners();
+	ListeningPort = Port;
+	bListening = true;
+	UE_LOG(
+		LogCesiumDISCaptureHttp,
+		Log,
+		TEXT("Capture HTTP listening on 127.0.0.1:%d (POST /capture)"),
+		Port);
+}
+
+void UCesiumDISCaptureHttpSubsystem::StopHttp()
+{
+	if (HttpRouter.IsValid() && RouteHandle.IsValid())
+	{
+		HttpRouter->UnbindRoute(RouteHandle);
+	}
+	RouteHandle.Reset();
+	HttpRouter.Reset();
+	ListeningPort = 0;
+	bListening = false;
+	FPlatformAtomics::InterlockedExchange(&bBusy, 0);
+}
+
+bool UCesiumDISCaptureHttpSubsystem::IsLoopbackPeer(const FHttpServerRequest& Request)
+{
+	if (!Request.PeerAddress.IsValid())
+	{
+		// If peer is unavailable, fail closed when localhost-only is required.
+		return false;
+	}
+
+	const FString Peer = Request.PeerAddress->ToString(false);
+	return Peer.StartsWith(TEXT("127.0.0.1"))
+		|| Peer.StartsWith(TEXT("::1"))
+		|| Peer.Equals(TEXT("localhost"), ESearchCase::IgnoreCase);
+}
+
+UWorld* UCesiumDISCaptureHttpSubsystem::ResolveGameWorld()
+{
+	if (!GEngine)
+	{
+		return nullptr;
+	}
+
+	UWorld* Fallback = nullptr;
+	for (const FWorldContext& Context : GEngine->GetWorldContexts())
+	{
+		UWorld* World = Context.World();
+		if (!World || !World->IsGameWorld())
+		{
+			continue;
+		}
+		if (!ACesiumGeoreference::GetDefaultGeoreference(World))
+		{
+			continue;
+		}
+		if (Context.WorldType == EWorldType::PIE)
+		{
+			return World;
+		}
+		if (!Fallback)
+		{
+			Fallback = World;
+		}
+	}
+	return Fallback;
+}
+
+bool UCesiumDISCaptureHttpSubsystem::ParseCaptureRequest(
+	const FHttpServerRequest& Request,
+	FCesiumDISCaptureRequest& OutRequest,
+	FString& OutError)
+{
+	FString JsonText;
+	if (Request.Body.Num() > 0)
+	{
+		FFileHelper::BufferToString(JsonText, Request.Body.GetData(), Request.Body.Num());
+	}
+
+	TSharedPtr<FJsonObject> Root;
+	const TSharedRef<TJsonReader<>> Reader = TJsonReaderFactory<>::Create(JsonText);
+	if (!FJsonSerializer::Deserialize(Reader, Root) || !Root.IsValid())
+	{
+		OutError = TEXT("invalid json");
+		return false;
+	}
+
+	OutRequest = FCesiumDISCaptureRequest{};
+
+	if (Root->HasField(TEXT("lat")))
+	{
+		OutRequest.bHasLat = true;
+		OutRequest.Lat = Root->GetNumberField(TEXT("lat"));
+	}
+	if (Root->HasField(TEXT("lon")))
+	{
+		OutRequest.bHasLon = true;
+		OutRequest.Lon = Root->GetNumberField(TEXT("lon"));
+	}
+	if (Root->HasField(TEXT("alt")))
+	{
+		OutRequest.bHasAlt = true;
+		OutRequest.Alt = Root->GetNumberField(TEXT("alt"));
+	}
+
+	const TSharedPtr<FJsonObject>* QuatObj = nullptr;
+	if (Root->TryGetObjectField(TEXT("quat"), QuatObj) && QuatObj && QuatObj->IsValid())
+	{
+		OutRequest.bHasQuat = true;
+		const double X = (*QuatObj)->GetNumberField(TEXT("x"));
+		const double Y = (*QuatObj)->GetNumberField(TEXT("y"));
+		const double Z = (*QuatObj)->GetNumberField(TEXT("z"));
+		const double W = (*QuatObj)->GetNumberField(TEXT("w"));
+		OutRequest.Quat = FQuat(X, Y, Z, W);
+	}
+
+	if (Root->HasField(TEXT("width")))
+	{
+		OutRequest.bHasWidth = true;
+		OutRequest.Width = static_cast<int32>(Root->GetNumberField(TEXT("width")));
+	}
+	if (Root->HasField(TEXT("height")))
+	{
+		OutRequest.bHasHeight = true;
+		OutRequest.Height = static_cast<int32>(Root->GetNumberField(TEXT("height")));
+	}
+	if (Root->HasField(TEXT("fx")))
+	{
+		OutRequest.bHasFx = true;
+		OutRequest.Fx = Root->GetNumberField(TEXT("fx"));
+	}
+	if (Root->HasField(TEXT("fy")))
+	{
+		OutRequest.bHasFy = true;
+		OutRequest.Fy = Root->GetNumberField(TEXT("fy"));
+	}
+	if (Root->HasField(TEXT("cx")))
+	{
+		OutRequest.bHasCx = true;
+		OutRequest.Cx = Root->GetNumberField(TEXT("cx"));
+	}
+	if (Root->HasField(TEXT("cy")))
+	{
+		OutRequest.bHasCy = true;
+		OutRequest.Cy = Root->GetNumberField(TEXT("cy"));
+	}
+	if (Root->HasField(TEXT("jpegQuality")))
+	{
+		OutRequest.bHasJpegQuality = true;
+		OutRequest.JpegQuality = static_cast<int32>(Root->GetNumberField(TEXT("jpegQuality")));
+	}
+	if (Root->HasField(TEXT("format")))
+	{
+		ECesiumDISCaptureImageFormat Format;
+		if (!FCesiumDISCaptureMath::ParseFormat(Root->GetStringField(TEXT("format")), Format))
+		{
+			OutError = TEXT("invalid format");
+			return false;
+		}
+		OutRequest.bHasFormat = true;
+		OutRequest.Format = Format;
+	}
+
+	OutError.Reset();
+	return true;
+}
+
+TUniquePtr<FHttpServerResponse> UCesiumDISCaptureHttpSubsystem::MakeJsonError(int32 HttpStatus, const FString& Message)
+{
+	const FString Body = FString::Printf(
+		TEXT("{\"error\":\"%s\"}"),
+		*CesiumDISCaptureHttpPrivate::EscapeJsonString(Message));
+	TUniquePtr<FHttpServerResponse> Response = FHttpServerResponse::Create(Body, TEXT("application/json"));
+	Response->Code = CesiumDISCaptureHttpPrivate::ToResponseCode(HttpStatus);
+	return Response;
+}
+
+TUniquePtr<FHttpServerResponse> UCesiumDISCaptureHttpSubsystem::MakeCaptureResponse(const FCesiumDISCaptureResult& Result)
+{
+	if (!Result.bSuccess)
+	{
+		return MakeJsonError(Result.HttpStatus, Result.Error.IsEmpty() ? TEXT("capture failed") : Result.Error);
+	}
+
+	TArray<uint8> Bytes = Result.ImageBytes;
+	TUniquePtr<FHttpServerResponse> Response =
+		FHttpServerResponse::Create(MoveTemp(Bytes), Result.ContentType);
+	Response->Code = static_cast<EHttpServerResponseCodes>(200);
+	return Response;
+}
+
+bool UCesiumDISCaptureHttpSubsystem::HandleCaptureRequest(
+	const FHttpServerRequest& Request,
+	const FHttpResultCallback& OnComplete)
+{
+	const UCesiumDISSettings* Settings = GetDefault<UCesiumDISSettings>();
+	if (Settings && Settings->CaptureHttp.bBindLocalhostOnly && !IsLoopbackPeer(Request))
+	{
+		OnComplete(MakeJsonError(403, TEXT("localhost only")));
+		return true;
+	}
+
+	if (FPlatformAtomics::InterlockedCompareExchange(&bBusy, 1, 0) != 0)
+	{
+		OnComplete(MakeJsonError(429, TEXT("capture busy")));
+		return true;
+	}
+
+	FCesiumDISCaptureRequest ParsedRequest;
+	FString ParseError;
+	if (!ParseCaptureRequest(Request, ParsedRequest, ParseError))
+	{
+		FPlatformAtomics::InterlockedExchange(&bBusy, 0);
+		OnComplete(MakeJsonError(400, ParseError));
+		return true;
+	}
+
+	UWorld* World = ResolveGameWorld();
+	if (!World)
+	{
+		FPlatformAtomics::InterlockedExchange(&bBusy, 0);
+		OnComplete(MakeJsonError(503, TEXT("georeference unavailable")));
+		return true;
+	}
+
+	TSharedPtr<TPromise<FCesiumDISCaptureResult>> Promise = MakeShared<TPromise<FCesiumDISCaptureResult>>();
+	TFuture<FCesiumDISCaptureResult> Future = Promise->GetFuture();
+	TWeakObjectPtr<UCesiumDISCaptureHttpSubsystem> WeakThis(this);
+	TWeakObjectPtr<UCesiumDISCaptureService> WeakService(Service);
+	TWeakObjectPtr<UWorld> WeakWorld(World);
+	const FCesiumDISCaptureRequest RequestCopy = ParsedRequest;
+
+	AsyncTask(ENamedThreads::GameThread, [WeakThis, WeakService, WeakWorld, RequestCopy, Promise]()
+	{
+		FCesiumDISCaptureResult Result;
+		UWorld* WorldPtr = WeakWorld.Get();
+		UCesiumDISCaptureService* ServicePtr = WeakService.Get();
+		if (!WorldPtr || !ServicePtr || !WeakThis.IsValid())
+		{
+			Result.bSuccess = false;
+			Result.HttpStatus = 503;
+			Result.Error = TEXT("service unavailable");
+			Promise->SetValue(Result);
+			return;
+		}
+
+		Result = ServicePtr->Capture(WorldPtr, RequestCopy);
+		Promise->SetValue(Result);
+	});
+
+	const bool bCompleted = Future.WaitFor(FTimespan::FromSeconds(30.0));
+	FPlatformAtomics::InterlockedExchange(&bBusy, 0);
+
+	if (!bCompleted)
+	{
+		OnComplete(MakeJsonError(500, TEXT("capture timeout")));
+		return true;
+	}
+
+	OnComplete(MakeCaptureResponse(Future.Get()));
+	return true;
+}

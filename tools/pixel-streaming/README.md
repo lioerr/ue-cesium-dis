@@ -30,6 +30,15 @@ Set-Location D:\PixelStreamingInfrastructure
 .\SignallingWebServer\platform_scripts\cmd\start.bat
 ```
 
+本机默认 `player_port=80` 常因权限失败（`EACCES`）。若失败，可把
+`SignallingWebServer\config.json` 中 `player_port` 改为 `8080`，并把
+`https_redirect` 设为 `false`，然后直接启动：
+
+```powershell
+Set-Location D:\PixelStreamingInfrastructure\SignallingWebServer
+.\platform_scripts\cmd\node\node.exe .\dist\index.js --serve --player_port=8080 --streamer_port=8888 --http_root="$PWD\www" --public_ip=127.0.0.1 --log_config
+```
+
 首次执行官方 `start.bat` 需要网络访问、`curl` 和 Windows 自带的 `tar`。脚本会在
 `platform_scripts\cmd\node` 缺失时，下载并使用仓库 `NODE_VERSION` 指定的 Node.js
 `v22.14.0`，并安装依赖和生成所需构建产物；不要求预先安装系统 Node.js 或 npm。Git
@@ -78,8 +87,14 @@ aircraft-<site>-<application>-<entity>
 
 UE 5.7 官方 Pixel Streaming frontend 的 URL 参数名是区分大小写的 `StreamerId`
 （已按 `PixelStreamingInfrastructure` 的 `UE5.7` 分支
-`Frontend/library/src/Config/Config.ts` 核实）。默认 player port 为 `80` 时，直接
+`Frontend/library/src/Config/Config.ts` 核实）。本机若将 `player_port` 设为 `8080`，
 订阅示例为：
+
+```text
+http://127.0.0.1:8080/?StreamerId=aircraft-0-0-1
+```
+
+默认官方配置 `player_port=80` 时可用：
 
 ```text
 http://127.0.0.1/?StreamerId=aircraft-0-0-1
@@ -90,6 +105,9 @@ http://127.0.0.1/?StreamerId=aircraft-0-0-1
 ```text
 http://127.0.0.1:<frontend-port>/?StreamerId=aircraft-0-0-1
 ```
+
+注意：`8888` 是 UE Streamer 的 WebSocket 信令端口（`ws://127.0.0.1:8888`），
+不要在浏览器地址栏打开它。
 
 先按“获取并启动官方基础设施”中的 `start.bat` 命令启动
 SignallingWebServer，再按“启动应用”中的命令启动 Editor 或已打包程序。浏览器连接后，

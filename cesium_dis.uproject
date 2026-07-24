@@ -48,6 +48,10 @@
 			"Enabled": true
 		},
 		{
+			"Name": "PixelStreaming",
+			"Enabled": true
+		},
+		{
 			"Name": "UE_MCP_Bridge",
 			"Enabled": true
 		}

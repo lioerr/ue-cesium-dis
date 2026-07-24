@@ -34,7 +34,7 @@ public class cesium_dis : ModuleRules
 			"RenderCore"
 		});
 
-		PrivateDependencyModuleNames.AddRange(new string[] {  });
+		PrivateDependencyModuleNames.AddRange(new string[] { "PixelStreaming" });
 
 		PublicIncludePaths.Add(ModuleDirectory);
 		PublicIncludePaths.Add(Path.Combine(ModuleDirectory, "DIS", "Core"));

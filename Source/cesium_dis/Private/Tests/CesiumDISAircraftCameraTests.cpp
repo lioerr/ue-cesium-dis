@@ -3,6 +3,7 @@
 #include "DIS/AircraftCamera/CesiumDISAircraftCameraComponent.h"
 #include "DIS/AircraftCamera/CesiumDISAircraftCameraService.h"
 #include "DIS/AircraftCamera/CesiumDISAircraftCameraTypes.h"
+#include "DIS/AircraftCamera/CesiumDISAircraftVideoStreamer.h"
 #include "DIS/UI/CesiumDISMainMenuTypes.h"
 #include "CesiumCameraManager.h"
 #include "Components/SceneCaptureComponent2D.h"
@@ -65,6 +66,19 @@ bool FCesiumDISAircraftCameraStreamerIdTest::RunTest(const FString&)
 		NewObject<UCesiumDISAircraftCameraComponent>();
 	Camera->SetStreamerId(TEXT("aircraft-1-2-3"));
 	TestEqual(TEXT("StreamerId uses aircraft-site-application-entity"), Camera->GetStreamerId(), FString(TEXT("aircraft-1-2-3")));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FCesiumDISAircraftVideoAvailabilityTest,
+	"cesium_dis.DIS.AircraftCamera.VideoAvailability",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FCesiumDISAircraftVideoAvailabilityTest::RunTest(const FString&)
+{
+	TestFalse(
+		TEXT("Null render target cannot stream"),
+		FCesiumDISAircraftVideoStreamer::CanStart(nullptr));
 	return true;
 }
 

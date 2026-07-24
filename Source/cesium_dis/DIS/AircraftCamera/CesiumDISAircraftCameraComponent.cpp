@@ -20,6 +20,8 @@ UCesiumDISAircraftCameraComponent::UCesiumDISAircraftCameraComponent()
 void UCesiumDISAircraftCameraComponent::ApplyConfiguration(
 	const FCesiumDISAircraftCameraConfig& InConfiguration)
 {
+	StopVideoStreamer();
+	bVideoStreamerStartFailed = false;
 	Configuration = InConfiguration;
 	Configuration.Sanitize();
 	UpdateCaptureState();
@@ -27,7 +29,25 @@ void UCesiumDISAircraftCameraComponent::ApplyConfiguration(
 
 void UCesiumDISAircraftCameraComponent::SetCameraEnabled(bool bEnabled)
 {
+	if (bCameraEnabled != bEnabled)
+	{
+		bVideoStreamerStartFailed = false;
+	}
 	bCameraEnabled = bEnabled;
+	UpdateCaptureState();
+}
+
+void UCesiumDISAircraftCameraComponent::SetStreamerId(
+	const FString& InStreamerId)
+{
+	if (StreamerId == InStreamerId)
+	{
+		return;
+	}
+
+	StopVideoStreamer();
+	bVideoStreamerStartFailed = false;
+	StreamerId = InStreamerId;
 	UpdateCaptureState();
 }
 
@@ -50,25 +70,44 @@ bool UCesiumDISAircraftCameraComponent::IsCaptureActive() const
 
 void UCesiumDISAircraftCameraComponent::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
+	StopVideoStreamer();
 	ReleaseCaptureResources();
 	Super::EndPlay(EndPlayReason);
 }
 
 void UCesiumDISAircraftCameraComponent::OnComponentDestroyed(bool bDestroyingHierarchy)
 {
+	StopVideoStreamer();
 	ReleaseCaptureResources();
 	Super::OnComponentDestroyed(bDestroyingHierarchy);
 }
 
 void UCesiumDISAircraftCameraComponent::UpdateCaptureState()
 {
-	if (bCameraEnabled && Demand.IsActive())
+	if (!bCameraEnabled)
+	{
+		StopVideoStreamer();
+		bReportedMissingAttachment = false;
+		ReleaseCaptureResources();
+		return;
+	}
+
+	if (Demand.IsActive())
 	{
 		EnsureCaptureResources();
+		EnsureVideoStreamer();
 		return;
 	}
 
 	bReportedMissingAttachment = false;
+	if (EnsureRenderTarget() && EnsureVideoStreamer())
+	{
+		// Keep the render target registered with Pixel Streaming for discovery,
+		// but do not run SceneCapture until preview or a player requests it.
+		ReleaseCaptureResources(false);
+		return;
+	}
+
 	ReleaseCaptureResources();
 }
 
@@ -125,22 +164,114 @@ void UCesiumDISAircraftCameraComponent::EnsureCaptureResources()
 		SceneCapture = CaptureProxyActor->GetCaptureComponent2D();
 	}
 
-	if (!RenderTarget ||
-		RenderTarget->SizeX != Configuration.Width ||
-		RenderTarget->SizeY != Configuration.Height)
+	if (!EnsureRenderTarget())
 	{
-		ReleaseRenderTarget();
-		RenderTarget = NewObject<UTextureRenderTarget2D>(this, NAME_None, RF_Transient);
-		RenderTarget->InitCustomFormat(
-			Configuration.Width,
-			Configuration.Height,
-			PF_B8G8R8A8,
-			false);
-		RenderTarget->UpdateResourceImmediate(true);
+		return;
 	}
 
 	ApplyCaptureSettings();
 	RegisterCesiumLodCapture();
+}
+
+bool UCesiumDISAircraftCameraComponent::EnsureRenderTarget()
+{
+	if (RenderTarget &&
+		RenderTarget->SizeX == Configuration.Width &&
+		RenderTarget->SizeY == Configuration.Height)
+	{
+		return true;
+	}
+
+	StopVideoStreamer();
+	ReleaseRenderTarget();
+	RenderTarget = NewObject<UTextureRenderTarget2D>(
+		this,
+		NAME_None,
+		RF_Transient);
+	if (!RenderTarget)
+	{
+		UE_LOG(
+			LogCesiumDISAircraftCamera,
+			Warning,
+			TEXT("Aircraft camera '%s' failed to allocate its render target."),
+			*GetName());
+		return false;
+	}
+
+	RenderTarget->InitCustomFormat(
+		Configuration.Width,
+		Configuration.Height,
+		PF_B8G8R8A8,
+		false);
+	RenderTarget->UpdateResourceImmediate(true);
+	return true;
+}
+
+bool UCesiumDISAircraftCameraComponent::EnsureVideoStreamer()
+{
+	if (!RenderTarget)
+	{
+		return false;
+	}
+	if (bVideoStreamerStartFailed)
+	{
+		return false;
+	}
+
+	if (!VideoStreamer)
+	{
+		VideoStreamer =
+			MakeUnique<FCesiumDISAircraftVideoStreamer>(StreamerId);
+		TWeakObjectPtr<UCesiumDISAircraftCameraComponent> WeakThis(this);
+		VideoStreamer->SetSubscriberCountChanged(
+			[WeakThis](int32 Count)
+			{
+				if (WeakThis.IsValid())
+				{
+					WeakThis->HandleSubscriberCountChanged(Count);
+				}
+			});
+	}
+
+	VideoStreamer->SetMaxSubscribers(Configuration.MaxStreamSubscribers);
+	if (VideoStreamer->IsStreaming())
+	{
+		return true;
+	}
+
+	FString Error;
+	const bool bStarted = VideoStreamer->Start(
+		RenderTarget,
+		Configuration.FrameRate,
+		Configuration.BitrateKbps,
+		Error);
+	bVideoStreamerStartFailed = !bStarted;
+	return bStarted;
+}
+
+void UCesiumDISAircraftCameraComponent::StopVideoStreamer()
+{
+	if (!VideoStreamer)
+	{
+		Demand.SetStreamSubscriberCount(0);
+		return;
+	}
+
+	bStoppingVideoStreamer = true;
+	VideoStreamer->Stop();
+	Demand.SetStreamSubscriberCount(0);
+	bStoppingVideoStreamer = false;
+	VideoStreamer.Reset();
+}
+
+void UCesiumDISAircraftCameraComponent::HandleSubscriberCountChanged(
+	int32 Count)
+{
+	Demand.SetStreamSubscriberCount(Count);
+	if (!bStoppingVideoStreamer)
+	{
+		UpdateCaptureState();
+	}
 }
 
 void UCesiumDISAircraftCameraComponent::ApplyCaptureSettings()
@@ -162,7 +293,8 @@ void UCesiumDISAircraftCameraComponent::ApplyCaptureSettings()
 	SceneCapture->TextureTarget = RenderTarget;
 }
 
-void UCesiumDISAircraftCameraComponent::ReleaseCaptureResources()
+void UCesiumDISAircraftCameraComponent::ReleaseCaptureResources(
+	bool bReleaseRenderTarget)
 {
 	if (SceneCapture)
 	{
@@ -171,7 +303,10 @@ void UCesiumDISAircraftCameraComponent::ReleaseCaptureResources()
 		SceneCapture->Deactivate();
 	}
 
-	ReleaseRenderTarget();
+	if (bReleaseRenderTarget)
+	{
+		ReleaseRenderTarget();
+	}
 	UnregisterCesiumLodCapture();
 	bReportedMissingCameraManager = false;
 

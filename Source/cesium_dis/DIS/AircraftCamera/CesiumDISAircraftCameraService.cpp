@@ -84,6 +84,26 @@ UTextureRenderTarget2D* UCesiumDISAircraftCameraService::GetRenderTarget(
 	return Record && IsValid(Record->Camera) ? Record->Camera->GetRenderTarget() : nullptr;
 }
 
+FString UCesiumDISAircraftCameraService::GetStreamerId(const FEntityID& EntityID) const
+{
+	const FCesiumDISAircraftCameraRecord* Record = CameraRecords.Find(EntityID);
+	return Record && IsValid(Record->Camera) ? Record->Camera->GetStreamerId() : FString();
+}
+
+bool UCesiumDISAircraftCameraService::TryGetConfiguration(
+	const FEntityID& EntityID,
+	FCesiumDISAircraftCameraConfig& OutConfig) const
+{
+	const FCesiumDISAircraftCameraRecord* Record = CameraRecords.Find(EntityID);
+	if (!Record || !IsValid(Record->Camera))
+	{
+		return false;
+	}
+
+	OutConfig = Record->Camera->GetConfiguration();
+	return true;
+}
+
 void UCesiumDISAircraftCameraService::ReleaseAll()
 {
 	TArray<FEntityID> EntityIDs;

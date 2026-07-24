@@ -46,7 +46,7 @@ private:
 	FCesiumDISAircraftCameraConfig Configuration;
 	FCesiumDISAircraftCameraDemand Demand;
 	FString StreamerId;
-	bool bCameraEnabled = true;
+	bool bCameraEnabled = false;
 	bool bReportedMissingAttachment = false;
 	bool bReportedMissingCameraManager = false;
 

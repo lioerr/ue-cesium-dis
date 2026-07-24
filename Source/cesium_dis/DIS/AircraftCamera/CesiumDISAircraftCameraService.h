@@ -39,6 +39,8 @@ public:
 	void SetCameraEnabled(const FEntityID& EntityID, bool bEnabled);
 	void SetPreviewRequested(const FEntityID& EntityID, bool bRequested);
 	UTextureRenderTarget2D* GetRenderTarget(const FEntityID& EntityID) const;
+	FString GetStreamerId(const FEntityID& EntityID) const;
+	bool TryGetConfiguration(const FEntityID& EntityID, FCesiumDISAircraftCameraConfig& OutConfig) const;
 	void ReleaseAll();
 
 private:

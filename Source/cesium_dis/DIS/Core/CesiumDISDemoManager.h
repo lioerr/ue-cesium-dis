@@ -167,6 +167,8 @@ private:
 
 	void ShowSelectedEntityPanel();
 	void HideSelectedEntityPanel();
+	void ClearAircraftCameraPreview();
+	void RequestAircraftCameraPreview(const FEntityID& EntityID);
 
 	/** Turn off Cesium tileset physics meshes (coarse LODs block free flight). */
 	void DisableTilesetPhysicsMeshes();
@@ -203,5 +205,7 @@ private:
 	FString LastWarning;
 	FEntityID SelectedEntityID;
 	bool bHasSelectedEntity = false;
+	FEntityID PreviewAircraftEntityID;
+	bool bHasPreviewAircraftCamera = false;
 	bool bHasEnteredSimulation = false;
 };

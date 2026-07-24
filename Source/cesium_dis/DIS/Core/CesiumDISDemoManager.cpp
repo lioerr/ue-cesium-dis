@@ -30,6 +30,8 @@
 #include "InputCoreTypes.h"
 #include "PDUProcessor.h"
 #include "Widgets/Input/SButton.h"
+#include "Widgets/Input/SCheckBox.h"
+#include "Widgets/Images/SImage.h"
 #include "Widgets/Layout/SBorder.h"
 #include "Widgets/Layout/SBox.h"
 #include "Widgets/Layout/SScrollBox.h"
@@ -38,6 +40,9 @@
 #include "Widgets/SOverlay.h"
 #include "Widgets/Text/STextBlock.h"
 #include "Widgets/Views/SListView.h"
+#include "Engine/TextureRenderTarget2D.h"
+#include "Styling/CoreStyle.h"
+#include "Styling/SlateBrush.h"
 #include "Widgets/Views/STableRow.h"
 #include "Widgets/Views/STableViewBase.h"
 
@@ -327,6 +332,7 @@ void ACesiumDISDemoManager::EndPlay(const EEndPlayReason::Type EndPlayReason)
 	DestroyStatusPanel();
 	StopListening();
 	ClearEntities();
+	ClearAircraftCameraPreview();
 	if (AircraftCameraService)
 	{
 		AircraftCameraService->ReleaseAll();
@@ -1643,11 +1649,393 @@ void ACesiumDISDemoManager::RefreshEntityListItems()
 	}
 }
 
+void ACesiumDISDemoManager::ClearAircraftCameraPreview()
+{
+	if (bHasPreviewAircraftCamera && AircraftCameraService)
+	{
+		AircraftCameraService->SetPreviewRequested(PreviewAircraftEntityID, false);
+	}
+	bHasPreviewAircraftCamera = false;
+	PreviewAircraftEntityID = FEntityID();
+}
+
+void ACesiumDISDemoManager::RequestAircraftCameraPreview(const FEntityID& EntityID)
+{
+	ClearAircraftCameraPreview();
+	if (!AircraftCameraService)
+	{
+		return;
+	}
+
+	AircraftCameraService->SetPreviewRequested(EntityID, true);
+	PreviewAircraftEntityID = EntityID;
+	bHasPreviewAircraftCamera = true;
+}
+
 void ACesiumDISDemoManager::ShowSelectedEntityPanel()
 {
-	if (SelectedEntityPanelWidget.IsValid() || !GetWorld()) return;
+	if (!GetWorld())
+	{
+		return;
+	}
+
+	// Rebuild whenever selection changes so EntityId bindings and preview demand stay correct.
+	if (SelectedEntityPanelWidget.IsValid())
+	{
+		HideSelectedEntityPanel();
+	}
 
 	TWeakObjectPtr<ACesiumDISDemoManager> WeakThis(this);
+	TWeakObjectPtr<UCesiumDISAircraftCameraService> WeakCameraService(AircraftCameraService);
+
+	bool bShowAircraftCamera = false;
+	FEntityID PanelEntityId = SelectedEntityID;
+	if (bHasSelectedEntity)
+	{
+		if (ACesiumDISEntityActor* EntityActor = EntityActors.FindRef(SelectedEntityID))
+		{
+			bShowAircraftCamera = UCesiumDISAircraftCameraService::IsAircraftPdu(
+				EntityActor->GetMostRecentEntityStatePdu());
+		}
+	}
+
+	if (bShowAircraftCamera)
+	{
+		RequestAircraftCameraPreview(PanelEntityId);
+	}
+	else
+	{
+		ClearAircraftCameraPreview();
+	}
+
+	TSharedPtr<FSlateBrush> AircraftPreviewBrush;
+	if (bShowAircraftCamera)
+	{
+		AircraftPreviewBrush = MakeShared<FSlateBrush>();
+		AircraftPreviewBrush->DrawAs = ESlateBrushDrawType::Image;
+	}
+
+	TSharedRef<SVerticalBox> DetailsBox = SNew(SVerticalBox)
+		+ SVerticalBox::Slot().AutoHeight().Padding(0.0f, 0.0f, 0.0f, 6.0f)
+		[
+			SNew(SHorizontalBox)
+			+ SHorizontalBox::Slot().AutoWidth()
+			[
+				SNew(SBox).WidthOverride(4.0f)
+				[
+					SNew(SBorder)
+					.BorderImage(FCoreStyle::Get().GetBrush("WhiteBrush"))
+					.BorderBackgroundColor_Lambda([WeakThis]()
+					{
+						if (!WeakThis.IsValid()) return CesiumDISStyle::ForceUnknown;
+						return CesiumDISStyle::GetForceColor(WeakThis->GetSelectedEntityHudData().ForceIDRaw);
+					})
+				]
+			]
+			+ SHorizontalBox::Slot().FillWidth(1.0f).Padding(8.0f, 0.0f, 0.0f, 0.0f)
+			[
+				SNew(STextBlock)
+				.Text(FText::FromString(TEXT("选中单位详情")))
+				.ColorAndOpacity(CesiumDISStyle::TacticalGreen)
+				.Font(FCoreStyle::GetDefaultFontStyle("Bold", 14))
+			]
+		]
+		+ SVerticalBox::Slot().AutoHeight().Padding(0.0f, 0.0f, 0.0f, 6.0f)
+		[
+			SNew(SHorizontalBox)
+			+ SHorizontalBox::Slot().AutoWidth()
+			[
+				SNew(STextBlock)
+				.Text_Lambda([WeakThis]()
+				{
+					if (!WeakThis.IsValid()) return FText::FromString(TEXT(""));
+					return FText::FromString(WeakThis->GetSelectedEntityHudData().ForceText);
+				})
+				.ColorAndOpacity_Lambda([WeakThis]()
+				{
+					if (!WeakThis.IsValid()) return CesiumDISStyle::ForceUnknown;
+					return CesiumDISStyle::GetForceColor(WeakThis->GetSelectedEntityHudData().ForceIDRaw);
+				})
+				.Font(FCoreStyle::GetDefaultFontStyle("Bold", 13))
+			]
+			+ SHorizontalBox::Slot().FillWidth(1.0f).Padding(12.0f, 0.0f, 0.0f, 0.0f)
+			[
+				SNew(STextBlock)
+				.Text_Lambda([WeakThis]()
+				{
+					if (!WeakThis.IsValid()) return FText::FromString(TEXT(""));
+					return FText::FromString(WeakThis->GetSelectedEntityHudData().Marking);
+				})
+				.ColorAndOpacity(FLinearColor::White)
+				.Font(FCoreStyle::GetDefaultFontStyle("Mono", 13))
+			]
+		];
+
+	if (bShowAircraftCamera)
+	{
+		DetailsBox->AddSlot()
+		.AutoHeight()
+		.Padding(0.0f, 0.0f, 0.0f, 8.0f)
+		[
+			SNew(SVerticalBox)
+			+ SVerticalBox::Slot().AutoHeight().Padding(0.0f, 0.0f, 0.0f, 4.0f)
+			[
+				SNew(SCheckBox)
+				.IsChecked_Lambda([WeakCameraService, PanelEntityId]()
+				{
+					return WeakCameraService.IsValid() && WeakCameraService->IsCameraEnabled(PanelEntityId)
+						? ECheckBoxState::Checked
+						: ECheckBoxState::Unchecked;
+				})
+				.OnCheckStateChanged_Lambda([WeakCameraService, PanelEntityId](ECheckBoxState State)
+				{
+					if (WeakCameraService.IsValid())
+					{
+						WeakCameraService->SetCameraEnabled(PanelEntityId, State == ECheckBoxState::Checked);
+					}
+				})
+				[
+					SNew(STextBlock)
+					.Text(FText::FromString(TEXT("相机视角")))
+					.ColorAndOpacity(FLinearColor::White)
+					.Font(FCoreStyle::GetDefaultFontStyle("Mono", 12))
+				]
+			]
+			+ SVerticalBox::Slot().AutoHeight().Padding(0.0f, 0.0f, 0.0f, 4.0f)
+			[
+				SNew(STextBlock)
+				.Text_Lambda([WeakCameraService, PanelEntityId]()
+				{
+					if (!WeakCameraService.IsValid())
+					{
+						return FText::FromString(TEXT("相机服务不可用"));
+					}
+
+					FCesiumDISAircraftCameraConfig Config;
+					const FString StreamerId = WeakCameraService->GetStreamerId(PanelEntityId);
+					if (!WeakCameraService->TryGetConfiguration(PanelEntityId, Config))
+					{
+						return FText::FromString(FString::Printf(TEXT("Streamer: %s"), *StreamerId));
+					}
+
+					return FText::FromString(FString::Printf(
+						TEXT("%dx%d  FOV %.0f°  Streamer: %s"),
+						Config.Width,
+						Config.Height,
+						Config.HorizontalFovDegrees,
+						*StreamerId));
+				})
+				.ColorAndOpacity(CesiumDISStyle::DimText)
+				.Font(FCoreStyle::GetDefaultFontStyle("Mono", 10))
+			]
+			+ SVerticalBox::Slot().AutoHeight()
+			[
+				SNew(SBox)
+				.WidthOverride(320.0f)
+				.HeightOverride(180.0f)
+				[
+					SNew(SBorder)
+					.BorderImage(FCoreStyle::Get().GetBrush("WhiteBrush"))
+					.BorderBackgroundColor(FLinearColor(0.05f, 0.08f, 0.06f, 1.0f))
+					.Padding(2.0f)
+					[
+						SNew(SOverlay)
+						+ SOverlay::Slot()
+						[
+							SNew(SImage)
+							.Visibility_Lambda([WeakCameraService, PanelEntityId]()
+							{
+								return WeakCameraService.IsValid()
+									&& WeakCameraService->IsCameraEnabled(PanelEntityId)
+									&& WeakCameraService->GetRenderTarget(PanelEntityId) != nullptr
+									? EVisibility::Visible
+									: EVisibility::Collapsed;
+							})
+							.Image_Lambda([WeakCameraService, PanelEntityId, AircraftPreviewBrush]() -> const FSlateBrush*
+							{
+								if (!WeakCameraService.IsValid() || !AircraftPreviewBrush.IsValid())
+								{
+									return nullptr;
+								}
+
+								UTextureRenderTarget2D* RenderTarget =
+									WeakCameraService->GetRenderTarget(PanelEntityId);
+								if (!RenderTarget)
+								{
+									return nullptr;
+								}
+
+								AircraftPreviewBrush->SetResourceObject(RenderTarget);
+								AircraftPreviewBrush->ImageSize = FVector2D(
+									static_cast<float>(RenderTarget->SizeX),
+									static_cast<float>(RenderTarget->SizeY));
+								return AircraftPreviewBrush.Get();
+							})
+						]
+						+ SOverlay::Slot()
+						.HAlign(HAlign_Center)
+						.VAlign(VAlign_Center)
+						[
+							SNew(STextBlock)
+							.Visibility_Lambda([WeakCameraService, PanelEntityId]()
+							{
+								const bool bHasFrame = WeakCameraService.IsValid()
+									&& WeakCameraService->IsCameraEnabled(PanelEntityId)
+									&& WeakCameraService->GetRenderTarget(PanelEntityId) != nullptr;
+								return bHasFrame ? EVisibility::Collapsed : EVisibility::Visible;
+							})
+							.Text_Lambda([WeakCameraService, PanelEntityId]()
+							{
+								if (!WeakCameraService.IsValid())
+								{
+									return FText::FromString(TEXT("相机服务不可用"));
+								}
+								if (!WeakCameraService->IsCameraEnabled(PanelEntityId))
+								{
+									return FText::FromString(TEXT("开启相机视角以预览"));
+								}
+								return FText::FromString(TEXT("等待相机画面"));
+							})
+							.ColorAndOpacity(CesiumDISStyle::DimText)
+							.Font(FCoreStyle::GetDefaultFontStyle("Mono", 11))
+						]
+					]
+				]
+			]
+		];
+	}
+
+	DetailsBox->AddSlot().AutoHeight().Padding(0.0f, 0.0f, 0.0f, 8.0f)
+	[
+		SNew(SBorder)
+		.BorderImage(FCoreStyle::Get().GetBrush("WhiteBrush"))
+		.BorderBackgroundColor(FLinearColor(0.1f, 0.16f, 0.12f, 0.8f))
+		.Padding(0.0f)
+		[
+			SNew(SBox).HeightOverride(1.0f)
+		]
+	];
+	DetailsBox->AddSlot().AutoHeight()
+	[
+		MakeDetailRow(TEXT("相机模式"),
+			FText::FromString(CameraRig ? CesiumDISEntityViewModeToText(CameraRig->GetViewMode()) : TEXT("自由视角")))
+	];
+	DetailsBox->AddSlot().AutoHeight()
+	[
+		SNew(SHorizontalBox)
+		+ SHorizontalBox::Slot().AutoWidth().Padding(0, 2, 12, 2)
+		[
+			SNew(SBox).WidthOverride(110.0f)
+			[
+				SNew(STextBlock).Text(FText::FromString(TEXT("DIS ID")))
+				.ColorAndOpacity(CesiumDISStyle::DimText)
+				.Font(FCoreStyle::GetDefaultFontStyle("Mono", 11))
+			]
+		]
+		+ SHorizontalBox::Slot().FillWidth(1.0f)
+		[
+			SNew(STextBlock)
+			.Text_Lambda([WeakThis]()
+			{
+				if (!WeakThis.IsValid()) return FText::GetEmpty();
+				return FText::FromString(WeakThis->GetSelectedEntityHudData().DisIdText);
+			})
+			.ColorAndOpacity(CesiumDISStyle::TacticalGreen)
+			.Font(FCoreStyle::GetDefaultFontStyle("Mono", 12))
+		]
+	];
+	DetailsBox->AddSlot().AutoHeight()
+	[
+		SNew(SHorizontalBox)
+		+ SHorizontalBox::Slot().AutoWidth().Padding(0, 2, 12, 2)
+		[
+			SNew(SBox).WidthOverride(110.0f)
+			[
+				SNew(STextBlock).Text(FText::FromString(TEXT("阵营")))
+				.ColorAndOpacity(CesiumDISStyle::DimText)
+				.Font(FCoreStyle::GetDefaultFontStyle("Mono", 11))
+			]
+		]
+		+ SHorizontalBox::Slot().FillWidth(1.0f)
+		[
+			SNew(STextBlock)
+			.Text_Lambda([WeakThis]()
+			{
+				if (!WeakThis.IsValid()) return FText::GetEmpty();
+				const uint8 FID = WeakThis->GetSelectedEntityHudData().ForceIDRaw;
+				return FText::FromString(FString::Printf(TEXT("%s (ForceID=%d)"), *CesiumDISStyle::GetForceText(FID), FID));
+			})
+			.ColorAndOpacity_Lambda([WeakThis]()
+			{
+				if (!WeakThis.IsValid()) return CesiumDISStyle::ForceUnknown;
+				return CesiumDISStyle::GetForceColor(WeakThis->GetSelectedEntityHudData().ForceIDRaw);
+			})
+			.Font(FCoreStyle::GetDefaultFontStyle("Mono", 12))
+		]
+	];
+	DetailsBox->AddSlot().AutoHeight()
+	[
+		MakeDetailRow_Lambda(WeakThis, TEXT("实体类型"),
+			[](ACesiumDISDemoManager* M) { return FText::FromString(M->GetSelectedEntityHudData().EntityTypeText); })
+	];
+	DetailsBox->AddSlot().AutoHeight()
+	[
+		MakeDetailRow_Lambda(WeakThis, TEXT("映射资源"),
+			[](ACesiumDISDemoManager* M) { return FText::FromString(M->GetSelectedEntityHudData().MappedClassName); })
+	];
+	DetailsBox->AddSlot().AutoHeight()
+	[
+		MakeDetailRow_Lambda(WeakThis, TEXT("速度"),
+			[](ACesiumDISDemoManager* M) { return FText::FromString(FString::Printf(TEXT("%.1f m/s"), M->GetSelectedEntityHudData().SpeedMetersPerSecond)); })
+	];
+	DetailsBox->AddSlot().AutoHeight()
+	[
+		MakeDetailRow_Lambda(WeakThis, TEXT("航向/俯仰/横滚"),
+			[](ACesiumDISDemoManager* M) {
+				const auto D = M->GetSelectedEntityHudData();
+				return FText::FromString(FString::Printf(TEXT("%.1f / %.1f / %.1f deg"), D.HeadingDegrees, D.PitchDegrees, D.RollDegrees));
+			})
+	];
+	DetailsBox->AddSlot().AutoHeight()
+	[
+		MakeDetailRow_Lambda(WeakThis, TEXT("经纬高"),
+			[](ACesiumDISDemoManager* M) { return FText::FromString(M->GetSelectedEntityHudData().LlaSummaryText); })
+	];
+	DetailsBox->AddSlot().AutoHeight()
+	[
+		MakeDetailRow_Lambda(WeakThis, TEXT("ECEF"),
+			[](ACesiumDISDemoManager* M) { return FText::FromString(M->GetSelectedEntityHudData().EcefSummaryText); })
+	];
+	DetailsBox->AddSlot().AutoHeight()
+	[
+		SNew(SHorizontalBox)
+		+ SHorizontalBox::Slot().AutoWidth().Padding(0, 2, 12, 2)
+		[
+			SNew(SBox).WidthOverride(110.0f)
+			[
+				SNew(STextBlock).Text(FText::FromString(TEXT("最后PDU")))
+				.ColorAndOpacity(CesiumDISStyle::DimText)
+				.Font(FCoreStyle::GetDefaultFontStyle("Mono", 11))
+			]
+		]
+		+ SHorizontalBox::Slot().FillWidth(1.0f)
+		[
+			SNew(STextBlock)
+			.Text_Lambda([WeakThis]()
+			{
+				if (!WeakThis.IsValid()) return FText::GetEmpty();
+				return FText::FromString(FString::Printf(TEXT("%.2fs 前"), WeakThis->GetSelectedEntityHudData().SecondsSinceUpdate));
+			})
+			.ColorAndOpacity_Lambda([WeakThis]()
+			{
+				if (!WeakThis.IsValid()) return CesiumDISStyle::TacticalGreen;
+				return WeakThis->GetSelectedEntityHudData().SecondsSinceUpdate > 5.0f
+					? CesiumDISStyle::WarningRed
+					: CesiumDISStyle::TacticalGreen;
+			})
+			.Font(FCoreStyle::GetDefaultFontStyle("Mono", 12))
+		]
+	];
 
 	SelectedEntityPanelWidget = SNew(SOverlay)
 		+ SOverlay::Slot()
@@ -1667,193 +2055,7 @@ void ACesiumDISDemoManager::ShowSelectedEntityPanel()
 					.BackgroundColor(CesiumDISStyle::PanelDark)
 					.Padding(12.0f)
 					[
-						SNew(SVerticalBox)
-						+ SVerticalBox::Slot().AutoHeight().Padding(0.0f, 0.0f, 0.0f, 6.0f)
-						[
-							SNew(SHorizontalBox)
-							+ SHorizontalBox::Slot().AutoWidth()
-							[
-								SNew(SBox).WidthOverride(4.0f)
-								[
-									SNew(SBorder)
-									.BorderImage(FCoreStyle::Get().GetBrush("WhiteBrush"))
-									.BorderBackgroundColor_Lambda([WeakThis]()
-									{
-										if (!WeakThis.IsValid()) return CesiumDISStyle::ForceUnknown;
-										const FCesiumDISEntityHudData D = WeakThis->GetSelectedEntityHudData();
-										return CesiumDISStyle::GetForceColor(WeakThis->GetSelectedEntityHudData().ForceIDRaw);
-									})
-								]
-							]
-							+ SHorizontalBox::Slot().FillWidth(1.0f).Padding(8.0f, 0.0f, 0.0f, 0.0f)
-							[
-								SNew(STextBlock)
-								.Text(FText::FromString(TEXT("选中单位详情")))
-								.ColorAndOpacity(CesiumDISStyle::TacticalGreen)
-								.Font(FCoreStyle::GetDefaultFontStyle("Bold", 14))
-							]
-						]
-						+ SVerticalBox::Slot().AutoHeight().Padding(0.0f, 0.0f, 0.0f, 6.0f)
-						[
-							SNew(SHorizontalBox)
-							+ SHorizontalBox::Slot().AutoWidth()
-							[
-								SNew(STextBlock)
-								.Text_Lambda([WeakThis]()
-								{
-									if (!WeakThis.IsValid()) return FText::FromString(TEXT(""));
-									return FText::FromString(WeakThis->GetSelectedEntityHudData().ForceText);
-								})
-								.ColorAndOpacity_Lambda([WeakThis]()
-								{
-									if (!WeakThis.IsValid()) return CesiumDISStyle::ForceUnknown;
-						return CesiumDISStyle::GetForceColor(WeakThis->GetSelectedEntityHudData().ForceIDRaw);
-								})
-								.Font(FCoreStyle::GetDefaultFontStyle("Bold", 13))
-							]
-							+ SHorizontalBox::Slot().FillWidth(1.0f).Padding(12.0f, 0.0f, 0.0f, 0.0f)
-							[
-								SNew(STextBlock)
-								.Text_Lambda([WeakThis]()
-								{
-									if (!WeakThis.IsValid()) return FText::FromString(TEXT(""));
-									return FText::FromString(WeakThis->GetSelectedEntityHudData().Marking);
-								})
-								.ColorAndOpacity(FLinearColor::White)
-								.Font(FCoreStyle::GetDefaultFontStyle("Mono", 13))
-							]
-						]
-						+ SVerticalBox::Slot().AutoHeight().Padding(0.0f, 0.0f, 0.0f, 8.0f)
-						[
-							SNew(SBorder)
-							.BorderImage(FCoreStyle::Get().GetBrush("WhiteBrush"))
-							.BorderBackgroundColor(FLinearColor(0.1f, 0.16f, 0.12f, 0.8f))
-							.Padding(0.0f)
-							[
-								SNew(SBox).HeightOverride(1.0f)
-							]
-						]
-						+ SVerticalBox::Slot().AutoHeight()
-						[
-							MakeDetailRow(TEXT("相机模式"),
-								FText::FromString(CameraRig ? CesiumDISEntityViewModeToText(CameraRig->GetViewMode()) : TEXT("自由视角")))
-						]
-						+ SVerticalBox::Slot().AutoHeight()
-						[
-							SNew(SHorizontalBox)
-							+ SHorizontalBox::Slot().AutoWidth().Padding(0, 2, 12, 2)
-							[
-								SNew(SBox).WidthOverride(110.0f)
-								[
-									SNew(STextBlock).Text(FText::FromString(TEXT("DIS ID")))
-									.ColorAndOpacity(CesiumDISStyle::DimText)
-									.Font(FCoreStyle::GetDefaultFontStyle("Mono", 11))
-								]
-							]
-							+ SHorizontalBox::Slot().FillWidth(1.0f)
-							[
-								SNew(STextBlock)
-								.Text_Lambda([WeakThis]()
-								{
-									if (!WeakThis.IsValid()) return FText::GetEmpty();
-									return FText::FromString(WeakThis->GetSelectedEntityHudData().DisIdText);
-								})
-								.ColorAndOpacity(CesiumDISStyle::TacticalGreen)
-								.Font(FCoreStyle::GetDefaultFontStyle("Mono", 12))
-							]
-						]
-						+ SVerticalBox::Slot().AutoHeight()
-						[
-							SNew(SHorizontalBox)
-							+ SHorizontalBox::Slot().AutoWidth().Padding(0, 2, 12, 2)
-							[
-								SNew(SBox).WidthOverride(110.0f)
-								[
-									SNew(STextBlock).Text(FText::FromString(TEXT("阵营")))
-									.ColorAndOpacity(CesiumDISStyle::DimText)
-									.Font(FCoreStyle::GetDefaultFontStyle("Mono", 11))
-								]
-							]
-							+ SHorizontalBox::Slot().FillWidth(1.0f)
-							[
-								SNew(STextBlock)
-								.Text_Lambda([WeakThis]()
-								{
-									if (!WeakThis.IsValid()) return FText::GetEmpty();
-						const uint8 FID = WeakThis->GetSelectedEntityHudData().ForceIDRaw;
-						return FText::FromString(FString::Printf(TEXT("%s (ForceID=%d)"), *CesiumDISStyle::GetForceText(FID), FID));
-								})
-								.ColorAndOpacity_Lambda([WeakThis]()
-								{
-									if (!WeakThis.IsValid()) return CesiumDISStyle::ForceUnknown;
-						return CesiumDISStyle::GetForceColor(WeakThis->GetSelectedEntityHudData().ForceIDRaw);
-								})
-								.Font(FCoreStyle::GetDefaultFontStyle("Mono", 12))
-							]
-						]
-						+ SVerticalBox::Slot().AutoHeight()
-						[
-							MakeDetailRow_Lambda(WeakThis, TEXT("实体类型"),
-								[](ACesiumDISDemoManager* M) { return FText::FromString(M->GetSelectedEntityHudData().EntityTypeText); })
-						]
-						+ SVerticalBox::Slot().AutoHeight()
-						[
-							MakeDetailRow_Lambda(WeakThis, TEXT("映射资源"),
-								[](ACesiumDISDemoManager* M) { return FText::FromString(M->GetSelectedEntityHudData().MappedClassName); })
-						]
-						+ SVerticalBox::Slot().AutoHeight()
-						[
-							MakeDetailRow_Lambda(WeakThis, TEXT("速度"),
-								[](ACesiumDISDemoManager* M) { return FText::FromString(FString::Printf(TEXT("%.1f m/s"), M->GetSelectedEntityHudData().SpeedMetersPerSecond)); })
-						]
-						+ SVerticalBox::Slot().AutoHeight()
-						[
-							MakeDetailRow_Lambda(WeakThis, TEXT("航向/俯仰/横滚"),
-								[](ACesiumDISDemoManager* M) {
-									const auto D = M->GetSelectedEntityHudData();
-									return FText::FromString(FString::Printf(TEXT("%.1f / %.1f / %.1f deg"), D.HeadingDegrees, D.PitchDegrees, D.RollDegrees));
-								})
-						]
-						+ SVerticalBox::Slot().AutoHeight()
-						[
-							MakeDetailRow_Lambda(WeakThis, TEXT("经纬高"),
-								[](ACesiumDISDemoManager* M) { return FText::FromString(M->GetSelectedEntityHudData().LlaSummaryText); })
-						]
-						+ SVerticalBox::Slot().AutoHeight()
-						[
-							MakeDetailRow_Lambda(WeakThis, TEXT("ECEF"),
-								[](ACesiumDISDemoManager* M) { return FText::FromString(M->GetSelectedEntityHudData().EcefSummaryText); })
-						]
-						+ SVerticalBox::Slot().AutoHeight()
-						[
-							SNew(SHorizontalBox)
-							+ SHorizontalBox::Slot().AutoWidth().Padding(0, 2, 12, 2)
-							[
-								SNew(SBox).WidthOverride(110.0f)
-								[
-									SNew(STextBlock).Text(FText::FromString(TEXT("最后PDU")))
-									.ColorAndOpacity(CesiumDISStyle::DimText)
-									.Font(FCoreStyle::GetDefaultFontStyle("Mono", 11))
-								]
-							]
-							+ SHorizontalBox::Slot().FillWidth(1.0f)
-							[
-								SNew(STextBlock)
-								.Text_Lambda([WeakThis]()
-								{
-									if (!WeakThis.IsValid()) return FText::GetEmpty();
-									return FText::FromString(FString::Printf(TEXT("%.2fs 前"), WeakThis->GetSelectedEntityHudData().SecondsSinceUpdate));
-								})
-								.ColorAndOpacity_Lambda([WeakThis]()
-								{
-									if (!WeakThis.IsValid()) return CesiumDISStyle::TacticalGreen;
-									return WeakThis->GetSelectedEntityHudData().SecondsSinceUpdate > 5.0f
-										? CesiumDISStyle::WarningRed
-										: CesiumDISStyle::TacticalGreen;
-								})
-								.Font(FCoreStyle::GetDefaultFontStyle("Mono", 12))
-							]
-						]
+						DetailsBox
 					]
 				]
 			]
@@ -1868,6 +2070,7 @@ void ACesiumDISDemoManager::ShowSelectedEntityPanel()
 
 void ACesiumDISDemoManager::HideSelectedEntityPanel()
 {
+	ClearAircraftCameraPreview();
 	if (SelectedEntityPanelWidget.IsValid() && GetWorld())
 	{
 		if (UGameViewportClient* VC = GetWorld()->GetGameViewport())

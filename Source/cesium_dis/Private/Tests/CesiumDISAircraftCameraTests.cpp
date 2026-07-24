@@ -257,6 +257,7 @@ bool FCesiumDISAircraftCameraComponentLifecycleTest::RunTest(const FString& Para
 	TestEqual(TEXT("Camera exposes configured preview width"), Camera->GetConfiguration().Width, 320);
 	TestEqual(TEXT("Camera exposes configured preview height"), Camera->GetConfiguration().Height, 180);
 	TestEqual(TEXT("Camera exposes configured preview FOV"), Camera->GetConfiguration().HorizontalFovDegrees, 82.0f);
+	Camera->SetCameraEnabled(true);
 	Camera->SetPreviewRequested(true);
 
 	UTextureRenderTarget2D* InitialRenderTarget = Camera->GetRenderTarget();

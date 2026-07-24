@@ -1,6 +1,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "DIS/AircraftCamera/CesiumDISAircraftCameraTypes.h"
 #include "CesiumDISVisualProfile.h"
 #include "Engine/DeveloperSettings.h"
 #include "CesiumDISSettings.generated.h"
@@ -35,6 +36,12 @@ struct FCesiumDISVisualizationSettings
 	bool bShowLabels = true;
 
 	UPROPERTY(EditAnywhere, Config, BlueprintReadWrite, Category = "Cesium DIS|Visualization")
+	bool bShowIcons = true;
+
+	UPROPERTY(EditAnywhere, Config, BlueprintReadWrite, Category = "Cesium DIS|Visualization", meta = (ClampMin = "10.0", ClampMax = "1000000.0"))
+	float IconDistanceThresholdMeters = 1000.0f;
+
+	UPROPERTY(EditAnywhere, Config, BlueprintReadWrite, Category = "Cesium DIS|Visualization")
 	bool bShowTrails = false;
 
 	UPROPERTY(EditAnywhere, Config, BlueprintReadWrite, Category = "Cesium DIS|Visualization", meta = (ClampMin = "2", ClampMax = "2000"))
@@ -66,6 +73,10 @@ struct FCesiumDISCaptureHttpSettings
 
 	UPROPERTY(EditAnywhere, Config, BlueprintReadWrite, Category = "Cesium DIS|Capture HTTP")
 	bool bBindLocalhostOnly = true;
+
+	/** Seconds to wait after posing the capture camera so Cesium can load tiles for that view. */
+	UPROPERTY(EditAnywhere, Config, BlueprintReadWrite, Category = "Cesium DIS|Capture HTTP", meta = (ClampMin = "0.0", ClampMax = "60.0"))
+	float TileSettleSeconds = 10.0f;
 };
 
 UCLASS(Config = Game, DefaultConfig, BlueprintType, meta = (DisplayName = "Cesium DIS"))
@@ -88,6 +99,9 @@ public:
 
 	UPROPERTY(EditAnywhere, Config, BlueprintReadOnly, Category = "Cesium DIS|Camera")
 	FCesiumDISCameraSettings Camera;
+
+	UPROPERTY(EditAnywhere, Config, BlueprintReadOnly, Category = "Cesium DIS|Aircraft Camera")
+	FCesiumDISAircraftCameraSettings AircraftCamera;
 
 	UPROPERTY(EditAnywhere, Config, BlueprintReadOnly, Category = "Cesium DIS|Capture HTTP")
 	FCesiumDISCaptureHttpSettings CaptureHttp;

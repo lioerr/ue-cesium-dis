@@ -55,19 +55,73 @@ Set-Location D:\PixelStreamingInfrastructure
 & <打包输出中的 cesium_dis.exe> -PixelStreamingURL=ws://127.0.0.1:8888
 ```
 
-## 每飞机 Streamer ID 与浏览器验证
+## 浏览器订阅契约
 
-每架飞机的 ID 固定为：
+本功能以 UE 5.7（安装目录 `D:\epic\UE_5.7`）为目标版本。每架飞机的 Streamer ID
+固定为：
 
 ```text
 aircraft-<site>-<application>-<entity>
 ```
 
-启动 SignallingWebServer，再启动带有上述参数的应用。用浏览器打开该官方
-SignallingWebServer 所服务的参考前端（默认 player port 为 `80`，即
-`http://127.0.0.1/`；若启动输出或配置修改了端口，以其显示的地址为准），选择或连接
-目标 streamer。验证浏览器出现该飞机 Render Target 的实时画面，并在服务器日志中确认
-streamer 与 player 的连接。这里不依赖未核实的 URL query 参数。
+例如 DIS 实体 `site=0, application=0, entity=1` 对应
+`aircraft-0-0-1`。订阅关系为：
+
+- 一个浏览器会话只订阅一个 `StreamerId`；
+- 一个 `StreamerId` 唯一标识一架飞机的命名 streamer；
+- 如需同时查看多架飞机，应分别打开多个浏览器会话，并为每个会话指定不同的
+  `StreamerId`。
+
+UE 5.7 官方 Pixel Streaming frontend 的 URL 参数名是区分大小写的 `StreamerId`
+（已按 `PixelStreamingInfrastructure` 的 `UE5.7` 分支
+`Frontend/library/src/Config/Config.ts` 核实）。默认 player port 为 `80` 时，直接
+订阅示例为：
+
+```text
+http://127.0.0.1/?StreamerId=aircraft-0-0-1
+```
+
+若 signalling server 以其他 frontend 端口启动，则使用：
+
+```text
+http://127.0.0.1:<frontend-port>/?StreamerId=aircraft-0-0-1
+```
+
+先按“获取并启动官方基础设施”中的 `start.bat` 命令启动
+SignallingWebServer，再按“启动应用”中的命令启动 Editor 或已打包程序。浏览器连接后，
+应同时在画面和 signalling server 日志中核对目标 Streamer ID，避免误订阅其他飞机。
+
+UE 5.7 的 Pixel Streaming 编码适配器中，目标码率控制是进程全局设置，并非每个
+streamer 独立设置。因此当前每机 `BitrateKbps` 最终会影响同一 UE 进程中的其他
+streamer；部署时应统一码率策略，不应把它视为严格的每机隔离配置。
+
+## 验收清单
+
+自动化回归（`Automation RunTests cesium_dis.DIS`）已验证：
+
+- [x] 默认机腹挂载参数及非法值回退；
+- [x] 自定义相对位置/旋转与飞机世界变换组合；
+- [x] 飞机 Pitch/Roll/Yaw 会进入挂载相机姿态组合；
+- [x] Preview demand 清除后释放 Render Target、SceneCapture 与 Cesium 注册；
+- [x] Streamer ID 格式和视频输入不可用时拒绝启动；
+- [x] 相机配置合并、范围校验与组件启用/禁用生命周期。
+
+以下仍需操作员在 PIE/浏览器中手工确认：
+
+- [ ] 飞机详情中“相机视角”开关只对飞机显示，且开关能正确显示/隐藏预览；
+- [ ] 默认机腹视角的实际画面方向正确；
+- [ ] 修改自定义相对位置和旋转后，实际预览立即匹配；
+- [ ] 飞机俯仰、滚转变化时，实际预览与机体同步；
+- [ ] 修改相机设置、重启 Editor 后，设置持久化结果正确；
+- [ ] 关闭详情预览、关闭相机、删除实体或停止 PIE 后，无遗留预览资源；
+- [ ] 使用 `?StreamerId=...` 订阅时，浏览器 WebRTC 视频来自目标飞机；
+- [ ] 浏览器断连后，最后一个订阅者对应的编码与相机资源被回收；
+- [ ] 两架飞机同时预览/订阅时，画面、Streamer ID 和资源生命周期互不串扰；
+- [ ] Pixel Streaming 插件或 signalling server 不可用时，本地预览仍可用，视频失败有
+  明确日志/状态。
+
+当前状态：代码自动化已通过；完整的 PIE 实际画面和浏览器 WebRTC 清单尚待人工验收，
+不应据此文档宣称端到端 WebRTC 已完成手工验证。
 
 ## 官方来源
 

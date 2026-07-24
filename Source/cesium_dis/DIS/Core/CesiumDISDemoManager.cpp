@@ -1,5 +1,6 @@
 #include "CesiumDISDemoManager.h"
 
+#include "DIS/AircraftCamera/CesiumDISAircraftCameraService.h"
 #include "CesiumDISCameraRigComponent.h"
 #include "CesiumDISCameraTypes.h"
 #include "CesiumDISNetworkSubsystem.h"
@@ -209,6 +210,8 @@ void ACesiumDISDemoManager::BeginPlay()
 		IconDistanceThresholdMeters = Settings->Visualization.IconDistanceThresholdMeters;
 	}
 
+	AircraftCameraService = NewObject<UCesiumDISAircraftCameraService>(this);
+
 	// Spawn AGeoReferencingSystem if none exists in the level.
 	// GRILL's ADISGameManager::BeginPlay and UDISReceiveComponent::BeginPlay both
 	// call AGeoReferencingSystem::GetGeoReferencingSystem() to find this actor.
@@ -324,6 +327,11 @@ void ACesiumDISDemoManager::EndPlay(const EEndPlayReason::Type EndPlayReason)
 	DestroyStatusPanel();
 	StopListening();
 	ClearEntities();
+	if (AircraftCameraService)
+	{
+		AircraftCameraService->ReleaseAll();
+		AircraftCameraService = nullptr;
+	}
 	Super::EndPlay(EndPlayReason);
 }
 
@@ -696,15 +704,21 @@ void ACesiumDISDemoManager::RegisterEntity(FEntityID ID, ACesiumDISEntityActor* 
 		Actor->SetVisualizationOptions(
 			GetDefault<UCesiumDISSettings>() ? GetDefault<UCesiumDISSettings>()->Visualization.bShowLabels : true,
 			GetDefault<UCesiumDISSettings>() ? GetDefault<UCesiumDISSettings>()->Visualization.bShowTrails : false,
-			GetDefault<UCesiumDISSettings>() ? GetDefault<UCesiumDISSettings>()->Visualization.MaxTrailPointsPerEntity : 120,
-			bShowIcons,
-			IconDistanceThresholdMeters);
+			GetDefault<UCesiumDISSettings>() ? GetDefault<UCesiumDISSettings>()->Visualization.MaxTrailPointsPerEntity : 120);
+		if (AircraftCameraService)
+		{
+			AircraftCameraService->RegisterEntity(ID, Actor);
+		}
 	}
 	ApplyMovementModeToEntities();
 }
 
 void ACesiumDISDemoManager::UnregisterEntity(FEntityID ID)
 {
+	if (AircraftCameraService)
+	{
+		AircraftCameraService->UnregisterEntity(ID);
+	}
 	EntityActors.Remove(ID);
 	if (bHasSelectedEntity && ID == SelectedEntityID)
 	{
@@ -1067,7 +1081,7 @@ void ACesiumDISDemoManager::ApplyVisualizationSettingsToEntities()
 		if (Pair.Value)
 		{
 			Pair.Value->SetVisualizationOptions(
-				bLabels, bTrails, MaxTrailPoints, bShowIcons, IconDistanceThresholdMeters);
+				bLabels, bTrails, MaxTrailPoints);
 		}
 	}
 

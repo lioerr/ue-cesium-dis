@@ -21,9 +21,11 @@ public:
 	void SetCameraEnabled(bool bEnabled);
 	void SetPreviewRequested(bool bRequested);
 	void SetStreamSubscriberCount(int32 Count);
+	void SetStreamerId(const FString& InStreamerId) { StreamerId = InStreamerId; }
 
 	bool IsCameraEnabled() const { return bCameraEnabled; }
 	bool IsCaptureActive() const;
+	const FCesiumDISAircraftCameraConfig& GetConfiguration() const { return Configuration; }
 	UTextureRenderTarget2D* GetRenderTarget() const { return RenderTarget; }
 	USceneCaptureComponent2D* GetSceneCaptureComponent() const { return SceneCapture; }
 	ASceneCapture2D* GetCaptureProxyActor() const { return CaptureProxyActor; }

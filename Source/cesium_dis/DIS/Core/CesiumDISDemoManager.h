@@ -11,6 +11,7 @@
 #include "CesiumDISDemoManager.generated.h"
 
 class ACesiumDISEntityActor;
+class UCesiumDISAircraftCameraService;
 class UCesiumDISCameraRigComponent;
 class UCesiumDISNetworkSubsystem;
 class ADISGameManager;
@@ -141,6 +142,9 @@ private:
 
 	UPROPERTY(VisibleAnywhere, Category = "Cesium DIS|Camera")
 	TObjectPtr<UCesiumDISCameraRigComponent> CameraRig = nullptr;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UCesiumDISAircraftCameraService> AircraftCameraService = nullptr;
 
 	UPROPERTY(Transient)
 	TMap<FEntityID, TObjectPtr<ACesiumDISEntityActor>> EntityActors;

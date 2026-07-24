@@ -1,11 +1,15 @@
 #include "CesiumDISCaptureService.h"
 
+#include "CesiumCamera.h"
+#include "CesiumCameraManager.h"
 #include "CesiumDISCaptureCameraActor.h"
 #include "CesiumDISCaptureMath.h"
 #include "CesiumGeoreference.h"
 #include "CesiumGlobeAnchorComponent.h"
 #include "Engine/TextureRenderTarget2D.h"
 #include "Engine/World.h"
+#include "GameFramework/Pawn.h"
+#include "GameFramework/PlayerController.h"
 #include "IImageWrapper.h"
 #include "IImageWrapperModule.h"
 #include "Modules/ModuleManager.h"
@@ -15,6 +19,44 @@
 ACesiumGeoreference* UCesiumDISCaptureService::ResolveGeoreference(UWorld* World) const
 {
 	return ACesiumGeoreference::GetDefaultGeoreference(World);
+}
+
+bool UCesiumDISCaptureService::EnsureCaptureActor(UWorld* World, FString& OutError)
+{
+	if (!IsValid(CaptureActor) || CaptureActor->GetWorld() != World)
+	{
+		FActorSpawnParameters SpawnParams;
+		SpawnParams.ObjectFlags |= RF_Transient;
+		CaptureActor = World->SpawnActor<ACesiumDISCaptureCameraActor>(SpawnParams);
+		CesiumCameraId = INDEX_NONE;
+	}
+
+	if (!IsValid(CaptureActor))
+	{
+		OutError = TEXT("failed to spawn capture actor");
+		return false;
+	}
+	return true;
+}
+
+void UCesiumDISCaptureService::UpdateCesiumLodCamera(UWorld* World, float HorizontalFovDegrees)
+{
+	ACesiumCameraManager* CameraManager = ACesiumCameraManager::GetDefaultCameraManager(World);
+	if (!CameraManager || !IsValid(CaptureActor))
+	{
+		return;
+	}
+
+	const FCesiumCamera LodCamera(
+		FVector2D(static_cast<double>(LastMerged.Width), static_cast<double>(LastMerged.Height)),
+		CaptureActor->GetActorLocation(),
+		CaptureActor->GetActorRotation(),
+		static_cast<double>(HorizontalFovDegrees));
+
+	if (CesiumCameraId == INDEX_NONE || !CameraManager->UpdateCamera(CesiumCameraId, LodCamera))
+	{
+		CesiumCameraId = CameraManager->AddCamera(LodCamera);
+	}
 }
 
 bool UCesiumDISCaptureService::EncodeRenderTarget(
@@ -81,57 +123,41 @@ bool UCesiumDISCaptureService::EncodeRenderTarget(
 	return true;
 }
 
-FCesiumDISCaptureResult UCesiumDISCaptureService::Capture(
+bool UCesiumDISCaptureService::PrepareView(
 	UWorld* World,
-	const FCesiumDISCaptureRequest& Request)
+	const FCesiumDISCaptureRequest& Request,
+	FString& OutError)
 {
 	check(IsInGameThread());
 
-	FCesiumDISCaptureResult Result;
-
 	if (!World)
 	{
-		Result.HttpStatus = 500;
-		Result.Error = TEXT("world unavailable");
-		return Result;
+		OutError = TEXT("world unavailable");
+		return false;
 	}
 
 	FCesiumDISCaptureRequest Merged;
-	FString MergeError;
-	if (!FCesiumDISCaptureMath::MergeWithDefaults(Request, Merged, MergeError))
+	if (!FCesiumDISCaptureMath::MergeWithDefaults(Request, Merged, OutError))
 	{
-		Result.HttpStatus = 400;
-		Result.Error = MergeError;
-		return Result;
+		return false;
 	}
 
 	if (!ResolveGeoreference(World))
 	{
-		Result.HttpStatus = 503;
-		Result.Error = TEXT("georeference unavailable");
-		return Result;
+		OutError = TEXT("georeference unavailable");
+		return false;
 	}
 
-	if (!IsValid(CaptureActor) || CaptureActor->GetWorld() != World)
+	if (!EnsureCaptureActor(World, OutError))
 	{
-		FActorSpawnParameters SpawnParams;
-		SpawnParams.ObjectFlags |= RF_Transient;
-		CaptureActor = World->SpawnActor<ACesiumDISCaptureCameraActor>(SpawnParams);
-	}
-
-	if (!IsValid(CaptureActor))
-	{
-		Result.HttpStatus = 500;
-		Result.Error = TEXT("failed to spawn capture actor");
-		return Result;
+		return false;
 	}
 
 	UCesiumGlobeAnchorComponent* GlobeAnchor = CaptureActor->GetGlobeAnchor();
 	if (!GlobeAnchor)
 	{
-		Result.HttpStatus = 500;
-		Result.Error = TEXT("globe anchor unavailable");
-		return Result;
+		OutError = TEXT("globe anchor unavailable");
+		return false;
 	}
 
 	GlobeAnchor->MoveToLongitudeLatitudeHeight(FVector(Merged.Lon, Merged.Lat, Merged.Alt));
@@ -145,10 +171,79 @@ FCesiumDISCaptureResult UCesiumDISCaptureService::Capture(
 		CaptureActor->GetActorLocation(),
 		CaptureActor->GetActorRotation(),
 		HFov);
+	CaptureActor->SetStreamingCaptureEnabled(true);
 
-	UE_LOG(LogTemp, Log, TEXT("Capture HTTP: capturing %dx%d fov=%.2f at LLH=(%.6f,%.6f,%.2f)"),
-		Merged.Width, Merged.Height, HFov, Merged.Lat, Merged.Lon, Merged.Alt);
+	LastMerged = Merged;
+	UpdateCesiumLodCamera(World, HFov);
 
+	// Player cameras also drive Cesium LOD; keep the pawn near the capture view while settling.
+	if (APlayerController* PC = World->GetFirstPlayerController())
+	{
+		if (APawn* Pawn = PC->GetPawn())
+		{
+			if (UCesiumGlobeAnchorComponent* PawnAnchor =
+					Pawn->FindComponentByClass<UCesiumGlobeAnchorComponent>())
+			{
+				PawnAnchor->MoveToLongitudeLatitudeHeight(FVector(Merged.Lon, Merged.Lat, Merged.Alt));
+				PawnAnchor->SetEastSouthUpRotation(EsuRot.Quaternion());
+			}
+			else
+			{
+				Pawn->SetActorLocationAndRotation(
+					CaptureActor->GetActorLocation(),
+					CaptureActor->GetActorRotation(),
+					false,
+					nullptr,
+					ETeleportType::TeleportPhysics);
+			}
+		}
+	}
+
+	UE_LOG(
+		LogTemp,
+		Log,
+		TEXT("Capture HTTP: prepared %dx%d fov=%.2f at LLH=(%.6f,%.6f,%.2f) unreal=(%.1f,%.1f,%.1f) cesiumCam=%d"),
+		Merged.Width,
+		Merged.Height,
+		HFov,
+		Merged.Lat,
+		Merged.Lon,
+		Merged.Alt,
+		CaptureActor->GetActorLocation().X,
+		CaptureActor->GetActorLocation().Y,
+		CaptureActor->GetActorLocation().Z,
+		CesiumCameraId);
+	return true;
+}
+
+FCesiumDISCaptureResult UCesiumDISCaptureService::CaptureFrame(
+	UWorld* World,
+	const FCesiumDISCaptureRequest& Request)
+{
+	check(IsInGameThread());
+
+	FCesiumDISCaptureResult Result;
+	FString Error;
+
+	if (!World || !IsValid(CaptureActor) || CaptureActor->GetWorld() != World)
+	{
+		Result.HttpStatus = 500;
+		Result.Error = TEXT("capture actor not prepared");
+		return Result;
+	}
+
+	FCesiumDISCaptureRequest Merged;
+	if (!FCesiumDISCaptureMath::MergeWithDefaults(Request, Merged, Error))
+	{
+		Result.HttpStatus = 400;
+		Result.Error = Error;
+		return Result;
+	}
+
+	const float HFov = FCesiumDISCaptureMath::HorizontalFovDegrees(Merged.Width, Merged.Fx);
+	UpdateCesiumLodCamera(World, HFov);
+
+	CaptureActor->SetStreamingCaptureEnabled(false);
 	CaptureActor->CaptureNow();
 	FlushRenderingCommands();
 
@@ -170,4 +265,24 @@ FCesiumDISCaptureResult UCesiumDISCaptureService::Capture(
 	Result.bSuccess = true;
 	Result.HttpStatus = 200;
 	return Result;
+}
+
+FCesiumDISCaptureResult UCesiumDISCaptureService::Capture(
+	UWorld* World,
+	const FCesiumDISCaptureRequest& Request)
+{
+	FCesiumDISCaptureResult Result;
+	FString Error;
+	if (!PrepareView(World, Request, Error))
+	{
+		Result.bSuccess = false;
+		Result.HttpStatus = Error.Contains(TEXT("georeference")) ? 503
+			: (Error.Contains(TEXT("lat")) || Error.Contains(TEXT("lon")) || Error.Contains(TEXT("quat"))
+				|| Error.Contains(TEXT("width")) || Error.Contains(TEXT("height")) || Error.Contains(TEXT("fx")))
+				? 400
+				: 500;
+		Result.Error = Error;
+		return Result;
+	}
+	return CaptureFrame(World, Request);
 }

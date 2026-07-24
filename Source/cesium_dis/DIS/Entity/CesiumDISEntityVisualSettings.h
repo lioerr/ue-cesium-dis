@@ -4,6 +4,7 @@
 #include "CesiumDISVisualProfile.h"
 #include "Engine/DeveloperSettings.h"
 #include "Engine/SkeletalMesh.h"
+#include "Engine/Texture2D.h"
 #include "NiagaraSystem.h"
 #include "CesiumDISEntityVisualSettings.generated.h"
 
@@ -26,6 +27,9 @@ struct FCesiumDISEntityTypeVisualMapping
 
 	UPROPERTY(EditAnywhere, Config, BlueprintReadWrite, Category = "Cesium DIS|Visual")
 	FVector LabelOffset = FVector(0.0, 0.0, 220.0);
+
+	UPROPERTY(EditAnywhere, Config, BlueprintReadWrite, Category = "Cesium DIS|Visual")
+	TSoftObjectPtr<UTexture2D> EntityIcon;
 
 	UPROPERTY(EditAnywhere, Config, BlueprintReadWrite, Category = "Cesium DIS|Visual", meta = (ToolTip = "Yaw offset in degrees to compensate for model forward axis. 0=+X forward, 90=+Y forward, 180=-X forward, -90=-Y forward"))
 	float MeshYawOffsetDegrees = 0.0f;

@@ -19,30 +19,31 @@ constexpr float LabelPaddingV = 1.0f;
 UCLASS()
 class CESIUM_DIS_API UCesiumDISEntityLabelWidget : public UUserWidget
 {
-    GENERATED_BODY()
+	GENERATED_BODY()
 
 public:
-    UCesiumDISEntityLabelWidget(const FObjectInitializer& ObjectInitializer = FObjectInitializer::Get());
+	UCesiumDISEntityLabelWidget(const FObjectInitializer& ObjectInitializer = FObjectInitializer::Get());
 
-    void SetLabelText(const FString& Text);
-    void SetForceID(uint8 InForceID);
+	void SetLabelText(const FString& Text);
+	void SetForceID(uint8 InForceID);
 
-    /** Returns the desired widget size based on current text content and padding. */
-    FVector2D GetDesiredLabelSize() const;
+	/** Returns the desired widget size based on current text content and padding. */
+	FVector2D GetDesiredLabelSize() const;
 
 protected:
-    virtual void NativeConstruct() override;
+	virtual TSharedRef<SWidget> RebuildWidget() override;
+	virtual void NativeConstruct() override;
 
 private:
-    void RebuildWidgetTree();
-    void ApplyForceColor();
+	void EnsureWidgetTree();
+	void ApplyForceColor();
 
-    UPROPERTY()
-    TObjectPtr<UBorder> BackgroundBorder;
+	UPROPERTY()
+	TObjectPtr<UBorder> BackgroundBorder;
 
-    UPROPERTY()
-    TObjectPtr<UTextBlock> LabelTextBlock;
+	UPROPERTY()
+	TObjectPtr<UTextBlock> LabelTextBlock;
 
-    FString LabelText;
-    uint8 ForceIDRaw = 0;
+	FString LabelText;
+	uint8 ForceIDRaw = 0;
 };

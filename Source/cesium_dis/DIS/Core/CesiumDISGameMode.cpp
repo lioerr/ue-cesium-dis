@@ -5,13 +5,14 @@
 
 ACesiumDISGameMode::ACesiumDISGameMode()
 {
-	// Use Cesium's GlobeAwareDefaultPawn as the default pawn for free-flying camera.
-	// This pawn supports globe-aware WASD movement, mouse look, and scroll-wheel speed adjustment.
-	static ConstructorHelpers::FClassFinder<APawn> GlobeAwarePawnFinder(
-		TEXT("/Script/CesiumRuntime.GlobeAwareDefaultPawn"));
+	// Match DISForUnrealExample: use Cesium DynamicPawn (Blueprint), not bare GlobeAwareDefaultPawn.
+	// DynamicPawn disables blocking collision and scales movement speed by height above terrain,
+	// so the camera can fly arbitrarily close to the ground.
+	static ConstructorHelpers::FClassFinder<APawn> DynamicPawnFinder(
+		TEXT("/CesiumForUnreal/DynamicPawn.DynamicPawn_C"));
 
-	if (GlobeAwarePawnFinder.Succeeded())
+	if (DynamicPawnFinder.Succeeded())
 	{
-		DefaultPawnClass = GlobeAwarePawnFinder.Class;
+		DefaultPawnClass = DynamicPawnFinder.Class;
 	}
 }

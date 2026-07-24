@@ -10,8 +10,11 @@
 #include "Components/StaticMeshComponent.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "CesiumDISEntityLabelWidget.h"
+#include "CesiumDISEntityIconWidget.h"
 #include "Components/WidgetComponent.h"
+#include "Blueprint/UserWidget.h"
 #include "Engine/StaticMesh.h"
+#include "Engine/Texture2D.h"
 #include "GameFramework/SpringArmComponent.h"
 #include "Kismet/GameplayStatics.h"
 #include "UObject/ConstructorHelpers.h"
@@ -45,6 +48,15 @@ ACesiumDISEntityActor::ACesiumDISEntityActor()
 	LabelWidgetComponent->SetVisibility(true);
 	LabelWidgetComponent->SetCastShadow(false);
 	LabelWidgetComponent->SetWidgetClass(UCesiumDISEntityLabelWidget::StaticClass());
+
+	IconWidgetComponent = CreateDefaultSubobject<UWidgetComponent>(TEXT("IconWidget"));
+	IconWidgetComponent->SetupAttachment(Root);
+	IconWidgetComponent->SetWidgetSpace(EWidgetSpace::Screen);
+	IconWidgetComponent->SetDrawAtDesiredSize(false);
+	IconWidgetComponent->SetDrawSize(FVector2D(32.0f, 32.0f));
+	IconWidgetComponent->SetVisibility(false);
+	IconWidgetComponent->SetCastShadow(false);
+	IconWidgetComponent->SetWidgetClass(UCesiumDISEntityIconWidget::StaticClass());
 
 	GlobeAnchor = CreateDefaultSubobject<UCesiumGlobeAnchorComponent>(TEXT("CesiumGlobeAnchor"));
 	GlobeAnchor->SetAdjustOrientationForGlobeWhenMoving(true);
@@ -94,6 +106,11 @@ void ACesiumDISEntityActor::BeginPlay()
 		GrDISReceiveComponent->OnReceivedEntityStatePDU.AddDynamic(this, &ACesiumDISEntityActor::HandleReceivedEntityState);
 		GrDISReceiveComponent->OnReceivedRemoveEntityPDU.AddDynamic(this, &ACesiumDISEntityActor::HandleReceivedRemoveEntity);
 	}
+
+	// Screen-space widgets are lazy-created; force them so labels/icons work before any Focus cycle.
+	EnsureHudWidgetsReady();
+	UpdateLabel();
+	UpdateDistantVisuals();
 }
 
 void ACesiumDISEntityActor::EndPlay(const EEndPlayReason::Type EndPlayReason)
@@ -111,6 +128,12 @@ void ACesiumDISEntityActor::Tick(float DeltaTime)
 
 	UpdateFollowCameraTransform(DeltaTime);
 	UpdateLabel();
+	DistantVisualsRetrySeconds += DeltaTime;
+	if (DistantVisualsRetrySeconds >= 0.1f)
+	{
+		DistantVisualsRetrySeconds = 0.0f;
+		UpdateDistantVisuals();
+	}
 	TickEffects(DeltaTime);
 	// DeadReckoning is called by ADISGameManager::Tick on GrDISReceiveComponent.
 	// No custom DR or smoothing logic here.
@@ -147,10 +170,13 @@ void ACesiumDISEntityActor::InitializeFromEntityState(const FEntityStatePDU& Pdu
 		SetVisualizationOptions(
 			Settings->Visualization.bShowLabels,
 			Settings->Visualization.bShowTrails,
-			Settings->Visualization.MaxTrailPointsPerEntity);
+			Settings->Visualization.MaxTrailPointsPerEntity,
+			Settings->Visualization.bShowIcons,
+			Settings->Visualization.IconDistanceThresholdMeters);
 	}
 
 	UpdateLabel();
+	UpdateDistantVisuals();
 
 	// Register with DemoManager
 	if (ACesiumDISDemoManager* Manager = ACesiumDISDemoManager::Get(this))
@@ -177,8 +203,23 @@ void ACesiumDISEntityActor::HandleReceivedEntityState(FEntityStatePDU Pdu)
 	{
 		InitializeFromEntityState(Pdu);
 		bHasInitialized = true;
+		// First PDU always snaps so the entity appears immediately.
+		ApplyStateToCesium(Pdu, true);
 	}
-	ApplyStateToCesium(Pdu, true);
+	else if (MovementMode == ECesiumDISMovementMode::RawPDU
+		|| !GrDISReceiveComponent
+		|| !GrDISReceiveComponent->PerformDeadReckoning)
+	{
+		// Align with GRILL example: under Dead Reckoning, position/orientation are
+		// driven only by OnDeadReckoningUpdate (which already applies SmoothDeadReckoning).
+		// Applying the raw Entity State PDU here would snap GlobeAnchor every packet
+		// and cancel out the smoothing error fade.
+		ApplyStateToCesium(Pdu, true);
+	}
+
+	// Refresh HUD after globe position is applied so screen widgets project correctly.
+	UpdateLabel();
+	UpdateDistantVisuals();
 }
 
 void ACesiumDISEntityActor::HandleReceivedRemoveEntity(FRemoveEntityPDU Pdu)
@@ -211,6 +252,8 @@ void ACesiumDISEntityActor::ApplyCameraViewMode(ECesiumDISEntityViewMode ViewMod
 		LabelWidgetComponent->SetVisibility(bShouldShow);
 	}
 
+	UpdateDistantVisuals();
+
 	if (!CameraBoom)
 	{
 		return;
@@ -230,10 +273,18 @@ void ACesiumDISEntityActor::ApplyCameraViewMode(ECesiumDISEntityViewMode ViewMod
 	}
 }
 
-void ACesiumDISEntityActor::SetVisualizationOptions(bool bInShowLabels, bool bInShowTrails, int32 MaxTrailPoints)
+void ACesiumDISEntityActor::SetVisualizationOptions(
+	bool bInShowLabels,
+	bool bInShowTrails,
+	int32 MaxTrailPoints,
+	bool bInShowIcons,
+	float InIconDistanceThresholdMeters)
 {
 	bShowTrails = bInShowTrails;
 	bShowLabels = bInShowLabels;
+	bShowIcons = bInShowIcons;
+	IconDistanceThresholdMeters = FMath::Clamp(InIconDistanceThresholdMeters, 10.0f, 1000000.0f);
+
 	if (LabelWidgetComponent)
 	{
 		const bool bShouldShow = bShowLabels && CurrentCameraViewMode != ECesiumDISEntityViewMode::Focus;
@@ -248,6 +299,8 @@ void ACesiumDISEntityActor::SetVisualizationOptions(bool bInShowLabels, bool bIn
 			TrailComponent->ClearTrail();
 		}
 	}
+
+	UpdateDistantVisuals();
 }
 
 void ACesiumDISEntityActor::AddCameraOrbitInput(float YawDelta, float PitchDelta)
@@ -295,21 +348,18 @@ void ACesiumDISEntityActor::ApplyVisualProfile()
 	if (bHasStatic && Mesh)
 	{
 		Mesh->SetStaticMesh(VisualProfile.StaticMesh);
-		Mesh->SetVisibility(true);
-		if (SkeletalMesh) SkeletalMesh->SetVisibility(false);
+		bUsesSkeletalVisual = false;
 		bUsingFallbackVisual = false;
 	}
 	else if (bHasSkeletal && SkeletalMesh)
 	{
 		SkeletalMesh->SetSkeletalMeshAsset(VisualProfile.SkeletalMesh);
-		SkeletalMesh->SetVisibility(true);
-		if (Mesh) Mesh->SetVisibility(false);
+		bUsesSkeletalVisual = true;
 		bUsingFallbackVisual = false;
 	}
 	else
 	{
-		if (Mesh) Mesh->SetVisibility(true);
-		if (SkeletalMesh) SkeletalMesh->SetVisibility(false);
+		bUsesSkeletalVisual = false;
 		bUsingFallbackVisual = true;
 	}
 
@@ -329,6 +379,16 @@ void ACesiumDISEntityActor::ApplyVisualProfile()
 	{
 		LabelWidgetComponent->SetRelativeLocation(VisualProfile.LabelOffset);
 	}
+
+	if (IconWidgetComponent)
+	{
+		IconWidgetComponent->SetRelativeLocation(VisualProfile.LabelOffset + FVector(0.0f, 0.0f, 80.0f));
+	}
+
+	RefreshIconWidget();
+	bShowingDistantIcon = false;
+	ApplyMeshIconVisibility(true);
+	UpdateDistantVisuals();
 }
 
 void ACesiumDISEntityActor::ApplyStateToCesium(const FEntityStatePDU& Pdu, bool bAllowJumpReset)
@@ -362,12 +422,47 @@ bool ACesiumDISEntityActor::ShouldRejectJump(const FVector& NewEcefLocation) con
 	return FCesiumDISStateConverter::IsLargeJump(LastAppliedEcef, NewEcefLocation, MaxSingleUpdateMeters * 100.0f);
 }
 
+void ACesiumDISEntityActor::EnsureHudWidgetsReady()
+{
+	UWorld* World = GetWorld();
+	if (!World)
+	{
+		return;
+	}
+
+	if (LabelWidgetComponent)
+	{
+		if (Cast<UCesiumDISEntityLabelWidget>(LabelWidgetComponent->GetUserWidgetObject()) == nullptr)
+		{
+			if (UCesiumDISEntityLabelWidget* Label =
+					CreateWidget<UCesiumDISEntityLabelWidget>(World, UCesiumDISEntityLabelWidget::StaticClass()))
+			{
+				LabelWidgetComponent->SetWidget(Label);
+			}
+		}
+	}
+
+	if (IconWidgetComponent)
+	{
+		if (Cast<UCesiumDISEntityIconWidget>(IconWidgetComponent->GetUserWidgetObject()) == nullptr)
+		{
+			if (UCesiumDISEntityIconWidget* Icon =
+					CreateWidget<UCesiumDISEntityIconWidget>(World, UCesiumDISEntityIconWidget::StaticClass()))
+			{
+				IconWidgetComponent->SetWidget(Icon);
+			}
+		}
+	}
+}
+
 void ACesiumDISEntityActor::UpdateLabel()
 {
 	if (!LabelWidgetComponent)
 	{
 		return;
 	}
+
+	EnsureHudWidgetsReady();
 
 	const bool bShouldShowLabel = bShowLabels && CurrentCameraViewMode != ECesiumDISEntityViewMode::Focus;
 	LabelWidgetComponent->SetVisibility(bShouldShowLabel);
@@ -401,6 +496,107 @@ void ACesiumDISEntityActor::UpdateLabel()
 			LabelWidgetComponent->SetRelativeScale3D(FVector(ScaleFactor, ScaleFactor, ScaleFactor));
 		}
 	}
+}
+
+void ACesiumDISEntityActor::RefreshIconWidget()
+{
+	if (!IconWidgetComponent)
+	{
+		return;
+	}
+
+	EnsureHudWidgetsReady();
+
+	TSoftObjectPtr<UTexture2D> IconSoft = VisualProfile.EntityIcon;
+	if (IconSoft.IsNull())
+	{
+		if (const UCesiumDISSettings* Settings = GetDefault<UCesiumDISSettings>())
+		{
+			IconSoft = Settings->Visualization.DefaultEntityIcon;
+		}
+	}
+
+	UTexture2D* IconTexture = IconSoft.IsNull() ? nullptr : IconSoft.LoadSynchronous();
+	if (UCesiumDISEntityIconWidget* IconWidget = Cast<UCesiumDISEntityIconWidget>(IconWidgetComponent->GetUserWidgetObject()))
+	{
+		IconWidget->SetIconTexture(IconTexture);
+		const uint8 ForceIdRaw = GrDISReceiveComponent
+			? static_cast<uint8>(GrDISReceiveComponent->EntityForceID)
+			: static_cast<uint8>(ForceID);
+		IconWidget->SetForceID(ForceIdRaw);
+		IconWidgetComponent->SetDrawSize(IconWidget->GetDesiredIconSize());
+	}
+}
+
+void ACesiumDISEntityActor::ApplyMeshIconVisibility(bool bShowModel)
+{
+	bShowingDistantIcon = !bShowModel;
+
+	if (bUsesSkeletalVisual)
+	{
+		if (SkeletalMesh)
+		{
+			SkeletalMesh->SetVisibility(bShowModel);
+		}
+		if (Mesh)
+		{
+			Mesh->SetVisibility(false);
+		}
+	}
+	else
+	{
+		if (Mesh)
+		{
+			Mesh->SetVisibility(bShowModel);
+		}
+		if (SkeletalMesh)
+		{
+			SkeletalMesh->SetVisibility(false);
+		}
+	}
+
+	if (IconWidgetComponent)
+	{
+		IconWidgetComponent->SetVisibility(!bShowModel);
+		if (!bShowModel)
+		{
+			RefreshIconWidget();
+		}
+	}
+}
+
+void ACesiumDISEntityActor::UpdateDistantVisuals()
+{
+	// Focus always shows the 3D model.
+	if (CurrentCameraViewMode == ECesiumDISEntityViewMode::Focus || !bShowIcons)
+	{
+		ApplyMeshIconVisibility(true);
+		return;
+	}
+
+	float DistanceMeters = 0.0f;
+	if (APlayerController* PC = GetWorld() ? GetWorld()->GetFirstPlayerController() : nullptr)
+	{
+		if (APlayerCameraManager* CameraManager = PC->PlayerCameraManager)
+		{
+			DistanceMeters = FVector::Distance(CameraManager->GetCameraLocation(), GetActorLocation()) * 0.01f;
+		}
+	}
+
+	const float EnterIconDistance = IconDistanceThresholdMeters;
+	const float ExitIconDistance = IconDistanceThresholdMeters * 0.9f;
+
+	bool bWantIcon = bShowingDistantIcon;
+	if (!bShowingDistantIcon && DistanceMeters >= EnterIconDistance)
+	{
+		bWantIcon = true;
+	}
+	else if (bShowingDistantIcon && DistanceMeters < ExitIconDistance)
+	{
+		bWantIcon = false;
+	}
+
+	ApplyMeshIconVisibility(!bWantIcon);
 }
 
 void ACesiumDISEntityActor::SetSelected(bool bSelected)

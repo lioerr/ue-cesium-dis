@@ -18,6 +18,7 @@ class UStaticMeshComponent;
 class USkeletalMeshComponent;
 class UWidgetComponent;
 class UCesiumDISEntityLabelWidget;
+class UCesiumDISEntityIconWidget;
 
 UCLASS(BlueprintType)
 class CESIUM_DIS_API ACesiumDISEntityActor : public AActor, public IDISInterface
@@ -65,7 +66,12 @@ public:
 
 	FCesiumDISEntityHudData GetHudData(float CurrentWorldTime) const;
 	void ApplyCameraViewMode(ECesiumDISEntityViewMode ViewMode);
-	void SetVisualizationOptions(bool bInShowLabels, bool bInShowTrails, int32 MaxTrailPoints);
+	void SetVisualizationOptions(
+		bool bInShowLabels,
+		bool bInShowTrails,
+		int32 MaxTrailPoints,
+		bool bInShowIcons = true,
+		float InIconDistanceThresholdMeters = 1000.0f);
 	void AddCameraOrbitInput(float YawDelta, float PitchDelta);
 	void AddCameraZoomInput(float ZoomDelta);
 
@@ -102,6 +108,9 @@ protected:
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Components")
 	TObjectPtr<UWidgetComponent> LabelWidgetComponent;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Components")
+	TObjectPtr<UWidgetComponent> IconWidgetComponent;
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Components")
 	TObjectPtr<UCesiumGlobeAnchorComponent> GlobeAnchor;
@@ -149,12 +158,22 @@ private:
 	void MarkAppliedEcef(const FVector& EcefLocation) { LastAppliedEcef = EcefLocation; bHasAppliedState = true; }
 	void UpdateFollowCameraTransform(float DeltaTime);
 	void UpdateLabel();
+	void UpdateDistantVisuals();
+	void ApplyMeshIconVisibility(bool bShowModel);
+	void RefreshIconWidget();
+	void EnsureHudWidgetsReady();
 
 	/** Tracks the current camera view mode to decide Relative vs World rotation in UpdateFollowCameraTransform. */
 	ECesiumDISEntityViewMode CurrentCameraViewMode = ECesiumDISEntityViewMode::FreeFlying;
 
 	/** Whether labels should be visible (controlled by settings). */
 	bool bShowLabels = true;
+
+	bool bShowIcons = true;
+	float IconDistanceThresholdMeters = 1000.0f;
+	bool bShowingDistantIcon = false;
+	bool bUsesSkeletalVisual = false;
+	float DistantVisualsRetrySeconds = 0.0f;
 
 	/** Target values for smooth camera orbit interpolation. */
 	float TargetOrbitYawDegrees = 0.0f;

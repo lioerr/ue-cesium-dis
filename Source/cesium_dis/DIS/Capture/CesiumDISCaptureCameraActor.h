@@ -18,6 +18,7 @@ public:
 
 	void EnsureRenderTarget(int32 Width, int32 Height);
 	void SetCapturePose(const FVector& WorldLocation, const FRotator& WorldRotation, float HorizontalFovDegrees);
+	void SetStreamingCaptureEnabled(bool bEnabled);
 	void CaptureNow();
 	UTextureRenderTarget2D* GetRenderTarget() const { return RenderTarget; }
 

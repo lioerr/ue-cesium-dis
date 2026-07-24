@@ -74,6 +74,9 @@ void UCesiumDISCaptureHttpSubsystem::Initialize(FSubsystemCollectionBase& Collec
 	TickerHandle = FTSTicker::GetCoreTicker().AddTicker(
 		FTickerDelegate::CreateUObject(this, &UCesiumDISCaptureHttpSubsystem::TickRetryStart),
 		0.5f);
+	CaptureTickerHandle = FTSTicker::GetCoreTicker().AddTicker(
+		FTickerDelegate::CreateUObject(this, &UCesiumDISCaptureHttpSubsystem::TickPendingCapture),
+		0.0f);
 
 	UE_LOG(LogCesiumDISCaptureHttp, Log, TEXT("Capture HTTP subsystem initialized (ticker armed)"));
 	UE_LOG(LogTemp, Log, TEXT("CesiumDISCaptureHttpSubsystem::Initialize"));
@@ -81,6 +84,13 @@ void UCesiumDISCaptureHttpSubsystem::Initialize(FSubsystemCollectionBase& Collec
 
 void UCesiumDISCaptureHttpSubsystem::Deinitialize()
 {
+	CancelPendingCapture(503, TEXT("service shutting down"));
+
+	if (CaptureTickerHandle.IsValid())
+	{
+		FTSTicker::GetCoreTicker().RemoveTicker(CaptureTickerHandle);
+		CaptureTickerHandle.Reset();
+	}
 	if (TickerHandle.IsValid())
 	{
 		FTSTicker::GetCoreTicker().RemoveTicker(TickerHandle);
@@ -149,6 +159,11 @@ bool UCesiumDISCaptureHttpSubsystem::TickRetryStart(float DeltaTime)
 bool UCesiumDISCaptureHttpSubsystem::IsShuttingDown()
 {
 	return FPlatformAtomics::AtomicRead(&bShuttingDown) != 0;
+}
+
+void UCesiumDISCaptureHttpSubsystem::ReleaseCaptureBusy()
+{
+	FPlatformAtomics::InterlockedExchange(&bBusy, 0);
 }
 
 void UCesiumDISCaptureHttpSubsystem::TryStartHttp(UWorld* World)
@@ -222,6 +237,8 @@ void UCesiumDISCaptureHttpSubsystem::TryStartHttp(UWorld* World)
 
 void UCesiumDISCaptureHttpSubsystem::StopHttp(bool bPermanent)
 {
+	CancelPendingCapture(503, TEXT("service shutting down"));
+
 	if (bPermanent)
 	{
 		FPlatformAtomics::InterlockedExchange(&bShuttingDown, 1);
@@ -238,7 +255,6 @@ void UCesiumDISCaptureHttpSubsystem::StopHttp(bool bPermanent)
 
 	if (bPermanent)
 	{
-		// Wait for in-flight capture so serial lock and game-thread work finish before teardown.
 		const double StartSeconds = FPlatformTime::Seconds();
 		while (FPlatformAtomics::AtomicRead(&bBusy) != 0 && (FPlatformTime::Seconds() - StartSeconds) < 35.0)
 		{
@@ -442,7 +458,7 @@ bool UCesiumDISCaptureHttpSubsystem::HandleCaptureRequest(
 	FString ParseError;
 	if (!ParseCaptureRequest(Request, ParsedRequest, ParseError))
 	{
-		FPlatformAtomics::InterlockedExchange(&bBusy, 0);
+		ReleaseCaptureBusy();
 		OnComplete(MakeJsonError(400, ParseError));
 		return true;
 	}
@@ -450,67 +466,135 @@ bool UCesiumDISCaptureHttpSubsystem::HandleCaptureRequest(
 	UWorld* World = ResolveGameWorld();
 	if (!World)
 	{
-		FPlatformAtomics::InterlockedExchange(&bBusy, 0);
+		ReleaseCaptureBusy();
 		OnComplete(MakeJsonError(503, TEXT("georeference unavailable")));
 		return true;
 	}
 
-	TSharedPtr<TPromise<FCesiumDISCaptureResult>> Promise = MakeShared<TPromise<FCesiumDISCaptureResult>>();
-	TFuture<FCesiumDISCaptureResult> Future = Promise->GetFuture();
-	TWeakObjectPtr<UCesiumDISCaptureHttpSubsystem> WeakThis(this);
-	TWeakObjectPtr<UCesiumDISCaptureService> WeakService(Service);
-	TWeakObjectPtr<UWorld> WeakWorld(World);
-	const FCesiumDISCaptureRequest RequestCopy = ParsedRequest;
+	const float SettleSeconds = (Settings && Settings->CaptureHttp.TileSettleSeconds > 0.0f)
+		? Settings->CaptureHttp.TileSettleSeconds
+		: 0.0f;
 
-	auto RunCapture = [WeakThis, WeakService, WeakWorld, RequestCopy, Promise]()
+	// Defer OnComplete via game-thread ticker. Calling OnComplete from a worker thread
+	// crashes UE HttpServer; blocking the game thread prevents Cesium tile loads.
+	BeginDeferredCapture(ParsedRequest, World, SettleSeconds, OnComplete);
+	return true;
+}
+
+void UCesiumDISCaptureHttpSubsystem::BeginDeferredCapture(
+	const FCesiumDISCaptureRequest& Request,
+	UWorld* World,
+	float SettleSeconds,
+	const FHttpResultCallback& OnComplete)
+{
+	TUniquePtr<FPendingCapture> Pending = MakeUnique<FPendingCapture>();
+	Pending->OnComplete = OnComplete;
+	Pending->Request = Request;
+	Pending->World = World;
+	Pending->SettleSeconds = SettleSeconds;
+	Pending->ElapsedSeconds = 0.0f;
+	Pending->bPrepared = false;
+
+	auto StartPrepare = [this, Pending = MoveTemp(Pending)]() mutable
 	{
-		FCesiumDISCaptureResult Result;
-		UWorld* WorldPtr = WeakWorld.Get();
-		UCesiumDISCaptureService* ServicePtr = WeakService.Get();
-		if (!WorldPtr || !ServicePtr || !WeakThis.IsValid())
+		if (IsShuttingDown() || !Service)
 		{
-			Result.bSuccess = false;
-			Result.HttpStatus = 503;
-			Result.Error = TEXT("service unavailable");
-			Promise->SetValue(Result);
+			if (Pending)
+			{
+				Pending->OnComplete(MakeJsonError(503, TEXT("service shutting down")));
+			}
+			ReleaseCaptureBusy();
 			return;
 		}
 
-		Result = ServicePtr->Capture(WorldPtr, RequestCopy);
-		Promise->SetValue(Result);
+		UWorld* WorldPtr = Pending->World.Get();
+		FString Error;
+		if (!WorldPtr || !Service->PrepareView(WorldPtr, Pending->Request, Error))
+		{
+			const FString Message = Error.IsEmpty() ? TEXT("prepare failed") : Error;
+			const int32 Status = Message.Contains(TEXT("georeference")) || Message.Contains(TEXT("unavailable"))
+				? 503
+				: (Message.Contains(TEXT("lat")) || Message.Contains(TEXT("lon"))
+					|| Message.Contains(TEXT("quat")) || Message.Contains(TEXT("width")))
+					? 400
+					: 500;
+			Pending->OnComplete(MakeJsonError(Status, Message));
+			ReleaseCaptureBusy();
+			return;
+		}
+
+		Pending->bPrepared = true;
+		UE_LOG(
+			LogCesiumDISCaptureHttp,
+			Log,
+			TEXT("Capture HTTP: settling %.1fs for Cesium tiles"),
+			Pending->SettleSeconds);
+		PendingCapture = MoveTemp(Pending);
 	};
 
-	// HttpServer may invoke handlers on the game thread. Never AsyncTask+Wait on the same
-	// thread — that deadlocks the Capture work behind this WaitFor.
 	if (IsInGameThread())
 	{
-		RunCapture();
+		StartPrepare();
 	}
 	else
 	{
-		AsyncTask(ENamedThreads::GameThread, MoveTemp(RunCapture));
+		AsyncTask(ENamedThreads::GameThread, MoveTemp(StartPrepare));
 	}
+}
 
-	const bool bCompleted = Future.WaitFor(FTimespan::FromSeconds(30.0));
-	if (!bCompleted)
+bool UCesiumDISCaptureHttpSubsystem::TickPendingCapture(float DeltaTime)
+{
+	if (!PendingCapture.IsValid() || !PendingCapture->bPrepared)
 	{
-		if (!IsShuttingDown())
-		{
-			OnComplete(MakeJsonError(500, TEXT("capture timeout")));
-		}
-		// Bound wait so a hung Capture cannot pin the serial lock forever.
-		if (!Future.WaitFor(FTimespan::FromSeconds(5.0)))
-		{
-			UE_LOG(LogCesiumDISCaptureHttp, Error, TEXT("Capture still incomplete after timeout; releasing busy lock"));
-		}
-		FPlatformAtomics::InterlockedExchange(&bBusy, 0);
 		return true;
 	}
 
-	FPlatformAtomics::InterlockedExchange(&bBusy, 0);
-	if (!IsShuttingDown())
+	if (IsShuttingDown())
 	{
-		OnComplete(MakeCaptureResponse(Future.Get()));
+		CancelPendingCapture(503, TEXT("service shutting down"));
+		return true;
 	}
+
+	PendingCapture->ElapsedSeconds += DeltaTime;
+	if (PendingCapture->ElapsedSeconds < PendingCapture->SettleSeconds)
+	{
+		return true;
+	}
+
+	TUniquePtr<FPendingCapture> Ready = MoveTemp(PendingCapture);
+	PendingCapture.Reset();
+
+	UWorld* WorldPtr = Ready->World.Get();
+	FCesiumDISCaptureResult Result;
+	if (!WorldPtr || !Service)
+	{
+		Result.bSuccess = false;
+		Result.HttpStatus = 503;
+		Result.Error = TEXT("service unavailable");
+	}
+	else
+	{
+		Result = Service->CaptureFrame(WorldPtr, Ready->Request);
+	}
+
+	ReleaseCaptureBusy();
+	Ready->OnComplete(MakeCaptureResponse(Result));
 	return true;
 }
+
+void UCesiumDISCaptureHttpSubsystem::CancelPendingCapture(int32 HttpStatus, const FString& Message)
+{
+	if (!PendingCapture.IsValid())
+	{
+		return;
+	}
+
+	TUniquePtr<FPendingCapture> Cancelled = MoveTemp(PendingCapture);
+	PendingCapture.Reset();
+	ReleaseCaptureBusy();
+	if (Cancelled->OnComplete)
+	{
+		Cancelled->OnComplete(MakeJsonError(HttpStatus, Message));
+	}
+}
+

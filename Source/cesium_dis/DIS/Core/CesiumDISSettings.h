@@ -4,6 +4,7 @@
 #include "DIS/AircraftCamera/CesiumDISAircraftCameraTypes.h"
 #include "CesiumDISVisualProfile.h"
 #include "Engine/DeveloperSettings.h"
+#include "Engine/Texture2D.h"
 #include "CesiumDISSettings.generated.h"
 
 USTRUCT(BlueprintType)
@@ -40,6 +41,9 @@ struct FCesiumDISVisualizationSettings
 
 	UPROPERTY(EditAnywhere, Config, BlueprintReadWrite, Category = "Cesium DIS|Visualization", meta = (ClampMin = "10.0", ClampMax = "1000000.0"))
 	float IconDistanceThresholdMeters = 1000.0f;
+
+	UPROPERTY(EditAnywhere, Config, BlueprintReadWrite, Category = "Cesium DIS|Visualization")
+	TSoftObjectPtr<UTexture2D> DefaultEntityIcon;
 
 	UPROPERTY(EditAnywhere, Config, BlueprintReadWrite, Category = "Cesium DIS|Visualization")
 	bool bShowTrails = false;

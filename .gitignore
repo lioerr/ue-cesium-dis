@@ -18,6 +18,9 @@
 .superpowers/
 .worktrees/
 
+# Capture HTTP client output
+tools/captures/
+
 # Local/editor secrets
 Config/DefaultEngine.ini
 

@@ -710,7 +710,9 @@ void ACesiumDISDemoManager::RegisterEntity(FEntityID ID, ACesiumDISEntityActor* 
 		Actor->SetVisualizationOptions(
 			GetDefault<UCesiumDISSettings>() ? GetDefault<UCesiumDISSettings>()->Visualization.bShowLabels : true,
 			GetDefault<UCesiumDISSettings>() ? GetDefault<UCesiumDISSettings>()->Visualization.bShowTrails : false,
-			GetDefault<UCesiumDISSettings>() ? GetDefault<UCesiumDISSettings>()->Visualization.MaxTrailPointsPerEntity : 120);
+			GetDefault<UCesiumDISSettings>() ? GetDefault<UCesiumDISSettings>()->Visualization.MaxTrailPointsPerEntity : 120,
+			bShowIcons,
+			IconDistanceThresholdMeters);
 		if (AircraftCameraService)
 		{
 			AircraftCameraService->RegisterEntity(ID, Actor);
@@ -750,9 +752,17 @@ void ACesiumDISDemoManager::ApplyMovementModeToEntities()
 {
 	for (const TPair<FEntityID, TObjectPtr<ACesiumDISEntityActor>>& Pair : EntityActors)
 	{
-		if (Pair.Value && Pair.Value->GetGrDISReceiveComponent())
+		if (!Pair.Value)
 		{
-			UDISReceiveComponent* Comp = Pair.Value->GetGrDISReceiveComponent();
+			continue;
+		}
+
+		// Keep Actor MovementMode in sync so HandleReceivedEntityState knows whether
+		// to apply raw PDU snaps or defer to OnDeadReckoningUpdate.
+		Pair.Value->MovementMode = MovementMode;
+
+		if (UDISReceiveComponent* Comp = Pair.Value->GetGrDISReceiveComponent())
+		{
 			Comp->PerformDeadReckoning = (MovementMode != ECesiumDISMovementMode::RawPDU);
 			Comp->PerformDeadReckoningSmoothing = (MovementMode == ECesiumDISMovementMode::DeadReckoningSmoothed);
 		}
@@ -1101,7 +1111,7 @@ void ACesiumDISDemoManager::ApplyVisualizationSettingsToEntities()
 		if (Pair.Value)
 		{
 			Pair.Value->SetVisualizationOptions(
-				bLabels, bTrails, MaxTrailPoints);
+				bLabels, bTrails, MaxTrailPoints, bShowIcons, IconDistanceThresholdMeters);
 		}
 	}
 

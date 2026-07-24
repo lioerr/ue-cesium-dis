@@ -8,6 +8,13 @@
 #include "PixelStreamingDelegates.h"
 #include "PixelStreamingVideoInputRenderTarget.h"
 
+// Pixel Streaming / Windows headers define OPAQUE as a macro (wingdi.h).
+ // That breaks CesiumGltf::Material::AlphaMode::OPAQUE when both are compiled
+ // into the same unity translation unit.
+#ifdef OPAQUE
+#undef OPAQUE
+#endif
+
 DEFINE_LOG_CATEGORY_STATIC(LogCesiumDISAircraftVideoStreamer, Log, All);
 
 struct FCesiumDISAircraftVideoStreamer::FImpl

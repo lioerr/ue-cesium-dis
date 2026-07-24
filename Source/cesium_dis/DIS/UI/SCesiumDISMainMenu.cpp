@@ -9,6 +9,7 @@
 #include "Widgets/Layout/SBackgroundBlur.h"
 #include "Widgets/Layout/SBorder.h"
 #include "Widgets/Layout/SBox.h"
+#include "Widgets/Layout/SScrollBox.h"
 #include "Widgets/SBoxPanel.h"
 #include "Widgets/SOverlay.h"
 #include "Widgets/Text/STextBlock.h"
@@ -258,7 +259,7 @@ void SCesiumDISMainMenu::Construct(const FArguments& InArgs)
 
 					+ SVerticalBox::Slot()
 					.FillHeight(1.f)
-					.VAlign(VAlign_Top)
+					.VAlign(VAlign_Fill)
 					[
 						SNew(SOverlay)
 
@@ -267,7 +268,11 @@ void SCesiumDISMainMenu::Construct(const FArguments& InArgs)
 							SNew(SBox)
 							.Visibility(this, &SCesiumDISMainMenu::GetListVisibility, ECesiumDISMainMenuCategory::Network)
 							[
-								BuildNetworkList()
+								SNew(SScrollBox)
+								+ SScrollBox::Slot()
+								[
+									BuildNetworkList()
+								]
 							]
 						]
 
@@ -276,7 +281,11 @@ void SCesiumDISMainMenu::Construct(const FArguments& InArgs)
 							SNew(SBox)
 							.Visibility(this, &SCesiumDISMainMenu::GetListVisibility, ECesiumDISMainMenuCategory::Camera)
 							[
-								BuildCameraList()
+								SNew(SScrollBox)
+								+ SScrollBox::Slot()
+								[
+									BuildCameraList()
+								]
 							]
 						]
 
@@ -285,7 +294,11 @@ void SCesiumDISMainMenu::Construct(const FArguments& InArgs)
 							SNew(SBox)
 							.Visibility(this, &SCesiumDISMainMenu::GetListVisibility, ECesiumDISMainMenuCategory::Visual)
 							[
-								BuildVisualList()
+								SNew(SScrollBox)
+								+ SScrollBox::Slot()
+								[
+									BuildVisualList()
+								]
 							]
 						]
 
@@ -294,7 +307,11 @@ void SCesiumDISMainMenu::Construct(const FArguments& InArgs)
 							SNew(SBox)
 							.Visibility(this, &SCesiumDISMainMenu::GetListVisibility, ECesiumDISMainMenuCategory::AircraftCamera)
 							[
-								BuildAircraftCameraList()
+								SNew(SScrollBox)
+								+ SScrollBox::Slot()
+								[
+									BuildAircraftCameraList()
+								]
 							]
 						]
 					]

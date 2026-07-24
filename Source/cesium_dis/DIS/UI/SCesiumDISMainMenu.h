@@ -27,6 +27,7 @@ private:
 	TSharedRef<SWidget> BuildNetworkList();
 	TSharedRef<SWidget> BuildCameraList();
 	TSharedRef<SWidget> BuildVisualList();
+	TSharedRef<SWidget> BuildAircraftCameraList();
 	TSharedRef<SWidget> BuildSettingsRow(const FText& Label, TSharedRef<SWidget> Right);
 	TSharedRef<SWidget> BuildEditableValue(TSharedPtr<SEditableText>& OutBox, const FString& Initial);
 	FReply OnCategoryClicked(ECesiumDISMainMenuCategory Cat);
@@ -51,4 +52,17 @@ private:
 	TSharedPtr<SEditableText> OrbitEdit;
 	TSharedPtr<SEditableText> ZoomEdit;
 	TSharedPtr<SEditableText> IconDistanceEdit;
+	TSharedPtr<SEditableText> AircraftLocationXEdit;
+	TSharedPtr<SEditableText> AircraftLocationYEdit;
+	TSharedPtr<SEditableText> AircraftLocationZEdit;
+	TSharedPtr<SEditableText> AircraftPitchEdit;
+	TSharedPtr<SEditableText> AircraftYawEdit;
+	TSharedPtr<SEditableText> AircraftRollEdit;
+	TSharedPtr<SEditableText> AircraftWidthEdit;
+	TSharedPtr<SEditableText> AircraftHeightEdit;
+	TSharedPtr<SEditableText> AircraftFrameRateEdit;
+	TSharedPtr<SEditableText> AircraftFovEdit;
+	TSharedPtr<SEditableText> AircraftBitrateEdit;
+	TSharedPtr<SEditableText> AircraftMaxActiveEdit;
+	TSharedPtr<SEditableText> AircraftMaxSubscribersEdit;
 };

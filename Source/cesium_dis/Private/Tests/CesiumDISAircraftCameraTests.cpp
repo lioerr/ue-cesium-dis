@@ -3,6 +3,7 @@
 #include "DIS/AircraftCamera/CesiumDISAircraftCameraComponent.h"
 #include "DIS/AircraftCamera/CesiumDISAircraftCameraService.h"
 #include "DIS/AircraftCamera/CesiumDISAircraftCameraTypes.h"
+#include "DIS/UI/CesiumDISMainMenuTypes.h"
 #include "CesiumCameraManager.h"
 #include "Components/SceneCaptureComponent2D.h"
 #include "Components/SceneComponent.h"
@@ -97,19 +98,20 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 
 bool FCesiumDISAircraftCameraSanitizeTest::RunTest(const FString& Parameters)
 {
-	FCesiumDISAircraftCameraSettings Settings;
-	Settings.Width = 63;
-	Settings.Height = 4095;
-	Settings.FrameRate = 0;
+	FCesiumDISMainMenuSettings MainMenuSettings;
+	FCesiumDISAircraftCameraSettings& Settings = MainMenuSettings.AircraftCamera;
+	Settings.Width = 127;
+	Settings.Height = 5001;
+	Settings.FrameRate = 200;
 	Settings.HorizontalFovDegrees = 171.0f;
 	Settings.BitrateKbps = 249;
 	Settings.MaxActiveCameras = 17;
 	Settings.MaxStreamSubscribers = 0;
-	Settings.Sanitize();
+	MainMenuSettings.Sanitize();
 
-	TestEqual(TEXT("Width clamps to minimum even value"), Settings.Width, 64);
-	TestEqual(TEXT("Height rounds up to even"), Settings.Height, 4096);
-	TestEqual(TEXT("Frame rate clamps"), Settings.FrameRate, 1);
+	TestEqual(TEXT("Width rounds up to even"), Settings.Width, 128);
+	TestEqual(TEXT("Height clamps to maximum"), Settings.Height, 4096);
+	TestEqual(TEXT("Frame rate clamps"), Settings.FrameRate, 60);
 	TestEqual(TEXT("FOV clamps"), Settings.HorizontalFovDegrees, 170.0f);
 	TestEqual(TEXT("Bitrate clamps"), Settings.BitrateKbps, 250);
 	TestEqual(TEXT("Max active cameras clamps"), Settings.MaxActiveCameras, 16);

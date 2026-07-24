@@ -824,6 +824,10 @@ FCesiumDISMainMenuSettings ACesiumDISDemoManager::MakeMainMenuSettings() const
 	Settings.bShowIcons = bShowIcons;
 	Settings.IconDistanceThresholdMeters = IconDistanceThresholdMeters;
 	Settings.MovementMode = MovementMode;
+	if (const UCesiumDISSettings* Defaults = GetDefault<UCesiumDISSettings>())
+	{
+		Settings.AircraftCamera = Defaults->AircraftCamera;
+	}
 	return Settings;
 }
 
@@ -841,6 +845,16 @@ void ACesiumDISDemoManager::HandleMainMenuConfirm(const FCesiumDISMainMenuSettin
 	bShowIcons = Settings.bShowIcons;
 	IconDistanceThresholdMeters = Settings.IconDistanceThresholdMeters;
 	MovementMode = Settings.MovementMode;
+
+	if (UCesiumDISSettings* Defaults = GetMutableDefault<UCesiumDISSettings>())
+	{
+		Defaults->AircraftCamera = Settings.AircraftCamera;
+		Defaults->SaveConfig();
+	}
+	if (AircraftCameraService)
+	{
+		AircraftCameraService->ApplyGlobalDefaultsToAll();
+	}
 
 	ApplySensitivityValues();
 	ApplyVisualizationSettingsToEntities();

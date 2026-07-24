@@ -41,6 +41,7 @@ public:
 	UTextureRenderTarget2D* GetRenderTarget(const FEntityID& EntityID) const;
 	FString GetStreamerId(const FEntityID& EntityID) const;
 	bool TryGetConfiguration(const FEntityID& EntityID, FCesiumDISAircraftCameraConfig& OutConfig) const;
+	void ApplyGlobalDefaultsToAll();
 	void ReleaseAll();
 
 private:

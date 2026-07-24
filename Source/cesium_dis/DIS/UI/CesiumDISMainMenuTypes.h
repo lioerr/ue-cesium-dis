@@ -1,13 +1,15 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "DIS/AircraftCamera/CesiumDISAircraftCameraTypes.h"
 #include "CesiumDISVisualProfile.h" // ECesiumDISMovementMode
 
 enum class ECesiumDISMainMenuCategory : uint8
 {
 	Network = 0,
 	Camera,
-	Visual
+	Visual,
+	AircraftCamera
 };
 
 struct FCesiumDISMainMenuSettings
@@ -21,6 +23,7 @@ struct FCesiumDISMainMenuSettings
 	bool bShowIcons = true;
 	float IconDistanceThresholdMeters = 1000.f;
 	ECesiumDISMovementMode MovementMode = ECesiumDISMovementMode::DeadReckoningSmoothed;
+	FCesiumDISAircraftCameraSettings AircraftCamera;
 
 	static FString MovementModeDisplayText(ECesiumDISMovementMode Mode)
 	{
@@ -54,5 +57,6 @@ struct FCesiumDISMainMenuSettings
 		OrbitSensitivity = FMath::Clamp(OrbitSensitivity, 0.01f, 10.f);
 		ZoomSensitivity = FMath::Clamp(ZoomSensitivity, 1.f, 5000.f);
 		IconDistanceThresholdMeters = FMath::Clamp(IconDistanceThresholdMeters, 10.f, 1000000.f);
+		AircraftCamera.Sanitize();
 	}
 };

@@ -104,6 +104,18 @@ bool UCesiumDISAircraftCameraService::TryGetConfiguration(
 	return true;
 }
 
+void UCesiumDISAircraftCameraService::ApplyGlobalDefaultsToAll()
+{
+	for (TPair<FEntityID, FCesiumDISAircraftCameraRecord>& Pair : CameraRecords)
+	{
+		FCesiumDISAircraftCameraRecord& Record = Pair.Value;
+		if (IsValid(Record.Camera))
+		{
+			Record.Camera->ApplyConfiguration(MakeConfiguration(Record.Overrides));
+		}
+	}
+}
+
 void UCesiumDISAircraftCameraService::ReleaseAll()
 {
 	TArray<FEntityID> EntityIDs;

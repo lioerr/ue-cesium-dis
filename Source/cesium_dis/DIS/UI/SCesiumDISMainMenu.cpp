@@ -288,6 +288,15 @@ void SCesiumDISMainMenu::Construct(const FArguments& InArgs)
 								BuildVisualList()
 							]
 						]
+
+						+ SOverlay::Slot()
+						[
+							SNew(SBox)
+							.Visibility(this, &SCesiumDISMainMenu::GetListVisibility, ECesiumDISMainMenuCategory::AircraftCamera)
+							[
+								BuildAircraftCameraList()
+							]
+						]
 					]
 
 					+ SVerticalBox::Slot()
@@ -413,8 +422,15 @@ TSharedRef<SWidget> SCesiumDISMainMenu::BuildCategoryBar()
 
 		+ SHorizontalBox::Slot()
 		.AutoWidth()
+		.Padding(FMargin(0.f, 0.f, 64.f, 0.f))
 		[
 			MakeCategoryButton(FText::FromString(TEXT("可视化")), ECesiumDISMainMenuCategory::Visual)
+		]
+
+		+ SHorizontalBox::Slot()
+		.AutoWidth()
+		[
+			MakeCategoryButton(FText::FromString(TEXT("机载相机")), ECesiumDISMainMenuCategory::AircraftCamera)
 		];
 }
 
@@ -467,6 +483,103 @@ TSharedRef<SWidget> SCesiumDISMainMenu::BuildCameraList()
 			BuildSettingsRow(
 				FText::FromString(TEXT("缩放灵敏度")),
 				BuildEditableValue(ZoomEdit, FString::SanitizeFloat(Settings.ZoomSensitivity)))
+		];
+}
+
+TSharedRef<SWidget> SCesiumDISMainMenu::BuildAircraftCameraList()
+{
+	const FCesiumDISAircraftCameraSettings& Camera = Settings.AircraftCamera;
+	return SNew(SVerticalBox)
+
+		+ SVerticalBox::Slot().AutoHeight()
+		[
+			BuildSettingsRow(
+				FText::FromString(TEXT("相对位置 X（米）")),
+				BuildEditableValue(AircraftLocationXEdit, FString::SanitizeFloat(Camera.RelativeLocationMeters.X)))
+		]
+
+		+ SVerticalBox::Slot().AutoHeight()
+		[
+			BuildSettingsRow(
+				FText::FromString(TEXT("相对位置 Y（米）")),
+				BuildEditableValue(AircraftLocationYEdit, FString::SanitizeFloat(Camera.RelativeLocationMeters.Y)))
+		]
+
+		+ SVerticalBox::Slot().AutoHeight()
+		[
+			BuildSettingsRow(
+				FText::FromString(TEXT("相对位置 Z（米）")),
+				BuildEditableValue(AircraftLocationZEdit, FString::SanitizeFloat(Camera.RelativeLocationMeters.Z)))
+		]
+
+		+ SVerticalBox::Slot().AutoHeight()
+		[
+			BuildSettingsRow(
+				FText::FromString(TEXT("俯仰角 Pitch")),
+				BuildEditableValue(AircraftPitchEdit, FString::SanitizeFloat(Camera.RelativeRotation.Pitch)))
+		]
+
+		+ SVerticalBox::Slot().AutoHeight()
+		[
+			BuildSettingsRow(
+				FText::FromString(TEXT("偏航角 Yaw")),
+				BuildEditableValue(AircraftYawEdit, FString::SanitizeFloat(Camera.RelativeRotation.Yaw)))
+		]
+
+		+ SVerticalBox::Slot().AutoHeight()
+		[
+			BuildSettingsRow(
+				FText::FromString(TEXT("横滚角 Roll")),
+				BuildEditableValue(AircraftRollEdit, FString::SanitizeFloat(Camera.RelativeRotation.Roll)))
+		]
+
+		+ SVerticalBox::Slot().AutoHeight()
+		[
+			BuildSettingsRow(
+				FText::FromString(TEXT("画面宽度")),
+				BuildEditableValue(AircraftWidthEdit, FString::FromInt(Camera.Width)))
+		]
+
+		+ SVerticalBox::Slot().AutoHeight()
+		[
+			BuildSettingsRow(
+				FText::FromString(TEXT("画面高度")),
+				BuildEditableValue(AircraftHeightEdit, FString::FromInt(Camera.Height)))
+		]
+
+		+ SVerticalBox::Slot().AutoHeight()
+		[
+			BuildSettingsRow(
+				FText::FromString(TEXT("帧率")),
+				BuildEditableValue(AircraftFrameRateEdit, FString::FromInt(Camera.FrameRate)))
+		]
+
+		+ SVerticalBox::Slot().AutoHeight()
+		[
+			BuildSettingsRow(
+				FText::FromString(TEXT("水平视场角")),
+				BuildEditableValue(AircraftFovEdit, FString::SanitizeFloat(Camera.HorizontalFovDegrees)))
+		]
+
+		+ SVerticalBox::Slot().AutoHeight()
+		[
+			BuildSettingsRow(
+				FText::FromString(TEXT("码率（Kbps）")),
+				BuildEditableValue(AircraftBitrateEdit, FString::FromInt(Camera.BitrateKbps)))
+		]
+
+		+ SVerticalBox::Slot().AutoHeight()
+		[
+			BuildSettingsRow(
+				FText::FromString(TEXT("最大启用相机数")),
+				BuildEditableValue(AircraftMaxActiveEdit, FString::FromInt(Camera.MaxActiveCameras)))
+		]
+
+		+ SVerticalBox::Slot().AutoHeight()
+		[
+			BuildSettingsRow(
+				FText::FromString(TEXT("最大流订阅数")),
+				BuildEditableValue(AircraftMaxSubscribersEdit, FString::FromInt(Camera.MaxStreamSubscribers)))
 		];
 }
 
@@ -642,7 +755,71 @@ FReply SCesiumDISMainMenu::OnConfirmClicked()
 	{
 		Settings.IconDistanceThresholdMeters = FCString::Atof(*IconDistanceEdit->GetText().ToString());
 	}
+	if (AircraftLocationXEdit.IsValid())
+	{
+		Settings.AircraftCamera.RelativeLocationMeters.X =
+			FCString::Atof(*AircraftLocationXEdit->GetText().ToString());
+	}
+	if (AircraftLocationYEdit.IsValid())
+	{
+		Settings.AircraftCamera.RelativeLocationMeters.Y =
+			FCString::Atof(*AircraftLocationYEdit->GetText().ToString());
+	}
+	if (AircraftLocationZEdit.IsValid())
+	{
+		Settings.AircraftCamera.RelativeLocationMeters.Z =
+			FCString::Atof(*AircraftLocationZEdit->GetText().ToString());
+	}
+	if (AircraftPitchEdit.IsValid())
+	{
+		Settings.AircraftCamera.RelativeRotation.Pitch =
+			FCString::Atof(*AircraftPitchEdit->GetText().ToString());
+	}
+	if (AircraftYawEdit.IsValid())
+	{
+		Settings.AircraftCamera.RelativeRotation.Yaw =
+			FCString::Atof(*AircraftYawEdit->GetText().ToString());
+	}
+	if (AircraftRollEdit.IsValid())
+	{
+		Settings.AircraftCamera.RelativeRotation.Roll =
+			FCString::Atof(*AircraftRollEdit->GetText().ToString());
+	}
+	if (AircraftWidthEdit.IsValid())
+	{
+		Settings.AircraftCamera.Width = FCString::Atoi(*AircraftWidthEdit->GetText().ToString());
+	}
+	if (AircraftHeightEdit.IsValid())
+	{
+		Settings.AircraftCamera.Height = FCString::Atoi(*AircraftHeightEdit->GetText().ToString());
+	}
+	if (AircraftFrameRateEdit.IsValid())
+	{
+		Settings.AircraftCamera.FrameRate =
+			FCString::Atoi(*AircraftFrameRateEdit->GetText().ToString());
+	}
+	if (AircraftFovEdit.IsValid())
+	{
+		Settings.AircraftCamera.HorizontalFovDegrees =
+			FCString::Atof(*AircraftFovEdit->GetText().ToString());
+	}
+	if (AircraftBitrateEdit.IsValid())
+	{
+		Settings.AircraftCamera.BitrateKbps =
+			FCString::Atoi(*AircraftBitrateEdit->GetText().ToString());
+	}
+	if (AircraftMaxActiveEdit.IsValid())
+	{
+		Settings.AircraftCamera.MaxActiveCameras =
+			FCString::Atoi(*AircraftMaxActiveEdit->GetText().ToString());
+	}
+	if (AircraftMaxSubscribersEdit.IsValid())
+	{
+		Settings.AircraftCamera.MaxStreamSubscribers =
+			FCString::Atoi(*AircraftMaxSubscribersEdit->GetText().ToString());
+	}
 
+	Settings.AircraftCamera.Sanitize();
 	Settings.Sanitize();
 	OnConfirm.ExecuteIfBound(Settings);
 	return FReply::Handled();

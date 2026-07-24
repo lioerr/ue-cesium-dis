@@ -65,4 +65,6 @@ private:
 	TSharedPtr<SEditableText> AircraftBitrateEdit;
 	TSharedPtr<SEditableText> AircraftMaxActiveEdit;
 	TSharedPtr<SEditableText> AircraftMaxSubscribersEdit;
+	TSharedPtr<SEditableText> AircraftSignallingAddressEdit;
+	TSharedPtr<SEditableText> AircraftSignallingPortEdit;
 };

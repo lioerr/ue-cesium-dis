@@ -121,6 +121,8 @@ bool FCesiumDISAircraftCameraSanitizeTest::RunTest(const FString& Parameters)
 	Settings.BitrateKbps = 249;
 	Settings.MaxActiveCameras = 17;
 	Settings.MaxStreamSubscribers = 0;
+	Settings.SignallingAddress = TEXT("  ");
+	Settings.SignallingPort = 70000;
 	MainMenuSettings.Sanitize();
 
 	TestEqual(TEXT("Width rounds up to even"), Settings.Width, 128);
@@ -130,6 +132,12 @@ bool FCesiumDISAircraftCameraSanitizeTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("Bitrate clamps"), Settings.BitrateKbps, 250);
 	TestEqual(TEXT("Max active cameras clamps"), Settings.MaxActiveCameras, 16);
 	TestEqual(TEXT("Max subscribers clamps"), Settings.MaxStreamSubscribers, 1);
+	TestEqual(TEXT("Empty signalling address falls back"), Settings.SignallingAddress, FString(TEXT("127.0.0.1")));
+	TestEqual(TEXT("Signalling port clamps"), Settings.SignallingPort, 65535);
+	TestEqual(
+		TEXT("Signalling URL uses sanitized address and port"),
+		Settings.MakeSignallingServerURL(),
+		FString(TEXT("ws://127.0.0.1:65535")));
 	return true;
 }
 

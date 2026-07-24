@@ -15,6 +15,7 @@ public:
 		UTextureRenderTarget2D* RenderTarget,
 		int32 FrameRate,
 		int32 BitrateKbps,
+		const FString& SignallingServerURL,
 		FString& OutError);
 	void Stop();
 	bool IsStreaming() const;

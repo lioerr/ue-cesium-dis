@@ -39,6 +39,8 @@ bool FCesiumDISAircraftCameraSettingsDefaultsTest::RunTest(const FString& Parame
 	TestEqual(TEXT("Aircraft camera bitrate defaults to 4000 Kbps"), Settings->AircraftCamera.BitrateKbps, 4000);
 	TestEqual(TEXT("Aircraft camera active camera cap defaults to 4"), Settings->AircraftCamera.MaxActiveCameras, 4);
 	TestEqual(TEXT("Aircraft camera stream subscriber cap defaults to 8"), Settings->AircraftCamera.MaxStreamSubscribers, 8);
+	TestEqual(TEXT("Aircraft camera signalling address defaults to localhost"), Settings->AircraftCamera.SignallingAddress, FString(TEXT("127.0.0.1")));
+	TestEqual(TEXT("Aircraft camera signalling port defaults to 8888"), Settings->AircraftCamera.SignallingPort, 8888);
 	return true;
 }
 

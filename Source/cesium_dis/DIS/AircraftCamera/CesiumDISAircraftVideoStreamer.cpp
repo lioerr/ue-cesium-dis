@@ -167,6 +167,7 @@ bool FCesiumDISAircraftVideoStreamer::Start(
 	UTextureRenderTarget2D* RenderTarget,
 	int32 FrameRate,
 	int32 BitrateKbps,
+	const FString& SignallingServerURL,
 	FString& OutError)
 {
 	OutError.Reset();
@@ -234,22 +235,42 @@ bool FCesiumDISAircraftVideoStreamer::Start(
 	Impl->Streamer->SetStreamFPS(FMath::Max(1, FrameRate));
 	Impl->Streamer->SetVideoInput(Impl->VideoInput);
 
-	FString SignallingServerUrl;
+	// Settings panel URL is the default; optional -PixelStreamingURL= overrides for ops.
+	FString ResolvedSignallingUrl = SignallingServerURL;
+	FString CommandLineSignallingUrl;
 	if (FParse::Value(
 			FCommandLine::Get(),
 			TEXT("PixelStreamingURL="),
-			SignallingServerUrl) &&
-		!SignallingServerUrl.IsEmpty())
+			CommandLineSignallingUrl) &&
+		!CommandLineSignallingUrl.IsEmpty())
 	{
-		Impl->Streamer->SetSignallingServerURL(SignallingServerUrl);
+		ResolvedSignallingUrl = CommandLineSignallingUrl;
 	}
+
+	ResolvedSignallingUrl.TrimStartAndEndInline();
+	if (ResolvedSignallingUrl.IsEmpty())
+	{
+		OutError =
+			TEXT("PixelStreaming signalling URL is empty; set 机载相机 signalling address/port or pass -PixelStreamingURL.");
+		UE_LOG(
+			LogCesiumDISAircraftVideoStreamer,
+			Warning,
+			TEXT("%s StreamerId='%s'; SceneCapture preview remains available."),
+			*OutError,
+			*Impl->StreamerId);
+		Stop();
+		return false;
+	}
+
+	Impl->Streamer->SetSignallingServerURL(ResolvedSignallingUrl);
 
 	Impl->BindPlayerDelegates();
 	Impl->Streamer->StartStreaming();
 	if (!Impl->Streamer->IsStreaming())
 	{
-		OutError =
-			TEXT("PixelStreaming did not start; specify -PixelStreamingURL=<ws-url>.");
+		OutError = FString::Printf(
+			TEXT("PixelStreaming did not start for signalling URL '%s'."),
+			*ResolvedSignallingUrl);
 		UE_LOG(
 			LogCesiumDISAircraftVideoStreamer,
 			Log,

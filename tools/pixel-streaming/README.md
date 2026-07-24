@@ -43,13 +43,17 @@ Set-Location D:\PixelStreamingInfrastructure
 
 ## 启动应用
 
-启动 Editor 时传入 signalling URL：
+推流信令地址/端口可在设置面板「机载相机」中配置（默认 `127.0.0.1:8888`，保存为
+`ws://<地址>:<端口>`）。确认官方 SignallingWebServer 已启动后，直接开 Editor /
+Standalone 即可；无需再传 `-PixelStreamingURL`。
+
+可选运维覆盖（命令行优先于设置面板）：
 
 ```powershell
 & D:\epic\UE_5.7\Engine\Binaries\Win64\UnrealEditor.exe D:\script\UnrealProject\cesium_dis_open\.worktrees\aircraft-camera-webrtc\cesium_dis.uproject -PixelStreamingURL=ws://127.0.0.1:8888
 ```
 
-启动已打包的 Standalone 可执行文件时传入相同参数：
+启动已打包的 Standalone 可执行文件时同样可省略参数，或按需覆盖：
 
 ```powershell
 & <打包输出中的 cesium_dis.exe> -PixelStreamingURL=ws://127.0.0.1:8888

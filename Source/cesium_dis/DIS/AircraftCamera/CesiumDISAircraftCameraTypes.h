@@ -38,7 +38,16 @@ struct CESIUM_DIS_API FCesiumDISAircraftCameraSettings
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Aircraft Camera")
 	int32 MaxStreamSubscribers = 8;
 
+	/** Pixel Streaming signalling host (without scheme). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Aircraft Camera|WebRTC")
+	FString SignallingAddress = TEXT("127.0.0.1");
+
+	/** Pixel Streaming signalling WebSocket port. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Aircraft Camera|WebRTC")
+	int32 SignallingPort = 8888;
+
 	void Sanitize();
+	FString MakeSignallingServerURL() const;
 };
 
 USTRUCT(BlueprintType)

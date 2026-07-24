@@ -53,6 +53,18 @@ void FCesiumDISAircraftCameraSettings::Sanitize()
 	BitrateKbps = FMath::Clamp(BitrateKbps, 250, 50000);
 	MaxActiveCameras = FMath::Clamp(MaxActiveCameras, 1, 16);
 	MaxStreamSubscribers = FMath::Clamp(MaxStreamSubscribers, 1, 64);
+
+	SignallingAddress.TrimStartAndEndInline();
+	if (SignallingAddress.IsEmpty())
+	{
+		SignallingAddress = DefaultSettings.SignallingAddress;
+	}
+	SignallingPort = FMath::Clamp(SignallingPort, 1, 65535);
+}
+
+FString FCesiumDISAircraftCameraSettings::MakeSignallingServerURL() const
+{
+	return FString::Printf(TEXT("ws://%s:%d"), *SignallingAddress, SignallingPort);
 }
 
 FCesiumDISAircraftCameraConfig FCesiumDISAircraftCameraConfig::Merge(
@@ -70,6 +82,8 @@ FCesiumDISAircraftCameraConfig FCesiumDISAircraftCameraConfig::Merge(
 	Config.BitrateKbps = Defaults.BitrateKbps;
 	Config.MaxActiveCameras = Defaults.MaxActiveCameras;
 	Config.MaxStreamSubscribers = Defaults.MaxStreamSubscribers;
+	Config.SignallingAddress = Defaults.SignallingAddress;
+	Config.SignallingPort = Defaults.SignallingPort;
 
 	if (Overrides.bOverrideRelativeLocationMeters) { Config.RelativeLocationMeters = Overrides.RelativeLocationMeters; }
 	if (Overrides.bOverrideRelativeRotation) { Config.RelativeRotation = Overrides.RelativeRotation; }

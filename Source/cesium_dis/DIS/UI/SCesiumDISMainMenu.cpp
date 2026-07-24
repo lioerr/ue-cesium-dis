@@ -580,6 +580,20 @@ TSharedRef<SWidget> SCesiumDISMainMenu::BuildAircraftCameraList()
 			BuildSettingsRow(
 				FText::FromString(TEXT("最大流订阅数")),
 				BuildEditableValue(AircraftMaxSubscribersEdit, FString::FromInt(Camera.MaxStreamSubscribers)))
+		]
+
+		+ SVerticalBox::Slot().AutoHeight()
+		[
+			BuildSettingsRow(
+				FText::FromString(TEXT("信令地址")),
+				BuildEditableValue(AircraftSignallingAddressEdit, Camera.SignallingAddress))
+		]
+
+		+ SVerticalBox::Slot().AutoHeight()
+		[
+			BuildSettingsRow(
+				FText::FromString(TEXT("信令端口")),
+				BuildEditableValue(AircraftSignallingPortEdit, FString::FromInt(Camera.SignallingPort)))
 		];
 }
 
@@ -817,6 +831,16 @@ FReply SCesiumDISMainMenu::OnConfirmClicked()
 	{
 		Settings.AircraftCamera.MaxStreamSubscribers =
 			FCString::Atoi(*AircraftMaxSubscribersEdit->GetText().ToString());
+	}
+	if (AircraftSignallingAddressEdit.IsValid())
+	{
+		Settings.AircraftCamera.SignallingAddress =
+			AircraftSignallingAddressEdit->GetText().ToString();
+	}
+	if (AircraftSignallingPortEdit.IsValid())
+	{
+		Settings.AircraftCamera.SignallingPort =
+			FCString::Atoi(*AircraftSignallingPortEdit->GetText().ToString());
 	}
 
 	Settings.AircraftCamera.Sanitize();

@@ -244,6 +244,7 @@ bool UCesiumDISAircraftCameraComponent::EnsureVideoStreamer()
 		RenderTarget,
 		Configuration.FrameRate,
 		Configuration.BitrateKbps,
+		Configuration.MakeSignallingServerURL(),
 		Error);
 	bVideoStreamerStartFailed = !bStarted;
 	return bStarted;

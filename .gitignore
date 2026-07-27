@@ -4,9 +4,11 @@
 **/Intermediate/*
 **/Saved/
 
-# Keep plugin precompiled binaries (Marketplace plugins need DLLs to load)
-!Plugins/CesiumForUnreal/Binaries/**
-!Plugins/GRILLDISForUnreal/Binaries/**
+# Unreal Plugins
+/Plugins/**
+
+# Debug symbols are large and not required to load plugins
+*.pdb
 
 # IDE files
 .vs/

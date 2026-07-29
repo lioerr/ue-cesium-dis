@@ -39,7 +39,7 @@ public:
 	UCesiumDISAircraftCameraComponent();
 
 	// 应用相机配置
-	void ApplyConfiguration(const FCesiumDISAircraftCameraConfig& InConfiguration);
+	void ApplyConfiguration(const FCesiumDISAircraftCameraSlotDefinition& InConfiguration);
 	// 设置相机是否启用
 	void SetCameraEnabled(bool bEnabled);
 	// 设置预览请求状态
@@ -54,7 +54,7 @@ public:
 	// 查询捕获是否处于活跃状态
 	bool IsCaptureActive() const;
 	// 获取当前配置
-	const FCesiumDISAircraftCameraConfig& GetConfiguration() const { return Configuration; }
+	const FCesiumDISAircraftCameraSlotDefinition& GetConfiguration() const { return Configuration; }
 	// 获取渲染目标
 	UTextureRenderTarget2D* GetRenderTarget() const { return RenderTarget; }
 	// 获取场景捕获组件
@@ -94,7 +94,7 @@ private:
 	void UnregisterCesiumLodCapture();
 
 	// 当前相机配置
-	FCesiumDISAircraftCameraConfig Configuration;
+	FCesiumDISAircraftCameraSlotDefinition Configuration;
 	// 当前需求状态
 	FCesiumDISAircraftCameraDemand Demand;
 	// 流媒体 ID（唯一标识）

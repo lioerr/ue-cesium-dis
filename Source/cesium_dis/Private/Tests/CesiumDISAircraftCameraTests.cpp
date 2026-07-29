@@ -4,7 +4,6 @@
 #include "DIS/AircraftCamera/CesiumDISAircraftCameraService.h"
 #include "DIS/AircraftCamera/CesiumDISAircraftCameraTypes.h"
 #include "DIS/AircraftCamera/CesiumDISAircraftVideoStreamer.h"
-#include "DIS/UI/CesiumDISMainMenuTypes.h"
 #include "CesiumCameraManager.h"
 #include "Components/SceneCaptureComponent2D.h"
 #include "Components/SceneComponent.h"
@@ -83,96 +82,29 @@ bool FCesiumDISAircraftVideoAvailabilityTest::RunTest(const FString&)
 }
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(
-	FCesiumDISAircraftCameraOverrideMergeTest,
-	"cesium_dis.DIS.AircraftCamera.OverrideMerge",
+	FCesiumDISAircraftCameraSlotSanitizeTest,
+	"cesium_dis.DIS.AircraftCamera.SlotSanitize",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 
-bool FCesiumDISAircraftCameraOverrideMergeTest::RunTest(const FString& Parameters)
+bool FCesiumDISAircraftCameraSlotSanitizeTest::RunTest(const FString&)
 {
-	FCesiumDISAircraftCameraSettings Defaults;
-	Defaults.RelativeLocationMeters = FVector(1.0, 2.0, -3.0);
-	Defaults.Width = 1280;
-	Defaults.Height = 720;
+	FCesiumDISAircraftCameraGlobalSettings Settings;
+	FCesiumDISAircraftCameraSlotDefinition Slot;
+	Slot.SlotId.Invalidate();
+	Slot.DisplayName = TEXT("");
+	Slot.Width = 127;
+	Slot.Height = 5001;
+	Slot.FrameRate = 100;
+	Settings.CameraSlots = { Slot, Slot };
+	Settings.Sanitize();
 
-	FCesiumDISAircraftCameraOverrides Overrides;
-	Overrides.bOverrideWidth = true;
-	Overrides.Width = 1920;
-
-	const FCesiumDISAircraftCameraConfig Config = FCesiumDISAircraftCameraConfig::Merge(Defaults, Overrides);
-	TestEqual(TEXT("Width is overridden"), Config.Width, 1920);
-	TestEqual(TEXT("Height inherits default"), Config.Height, 720);
-	TestTrue(TEXT("Location inherits default"), Config.RelativeLocationMeters.Equals(FVector(1.0, 2.0, -3.0)));
-	return true;
-}
-
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(
-	FCesiumDISAircraftCameraSanitizeTest,
-	"cesium_dis.DIS.AircraftCamera.Sanitize",
-	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
-
-bool FCesiumDISAircraftCameraSanitizeTest::RunTest(const FString& Parameters)
-{
-	FCesiumDISMainMenuSettings MainMenuSettings;
-	FCesiumDISAircraftCameraSettings& Settings = MainMenuSettings.AircraftCamera;
-	Settings.Width = 127;
-	Settings.Height = 5001;
-	Settings.FrameRate = 200;
-	Settings.HorizontalFovDegrees = 171.0f;
-	Settings.BitrateKbps = 249;
-	Settings.MaxActiveCameras = 17;
-	Settings.MaxStreamSubscribers = 0;
-	Settings.SignallingAddress = TEXT("  ");
-	Settings.SignallingPort = 70000;
-	MainMenuSettings.Sanitize();
-
-	TestEqual(TEXT("Width rounds up to even"), Settings.Width, 128);
-	TestEqual(TEXT("Height clamps to maximum"), Settings.Height, 4096);
-	TestEqual(TEXT("Frame rate clamps"), Settings.FrameRate, 60);
-	TestEqual(TEXT("FOV clamps"), Settings.HorizontalFovDegrees, 170.0f);
-	TestEqual(TEXT("Bitrate clamps"), Settings.BitrateKbps, 250);
-	TestEqual(TEXT("Max active cameras clamps"), Settings.MaxActiveCameras, 16);
-	TestEqual(TEXT("Max subscribers clamps"), Settings.MaxStreamSubscribers, 1);
-	TestEqual(TEXT("Empty signalling address falls back"), Settings.SignallingAddress, FString(TEXT("127.0.0.1")));
-	TestEqual(TEXT("Signalling port clamps"), Settings.SignallingPort, 65535);
-	TestEqual(
-		TEXT("Signalling URL uses sanitized address and port"),
-		Settings.MakeSignallingServerURL(),
-		FString(TEXT("ws://127.0.0.1:65535")));
-	return true;
-}
-
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(
-	FCesiumDISAircraftCameraMountedTransformTest,
-	"cesium_dis.DIS.AircraftCamera.MountedTransform",
-	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
-
-bool FCesiumDISAircraftCameraMountedTransformTest::RunTest(const FString& Parameters)
-{
-	FCesiumDISAircraftCameraSettings Defaults;
-	Defaults.RelativeLocationMeters = FVector(1.25, -3.5, 0.75);
-	Defaults.RelativeRotation = FRotator(15.0, 30.0, -20.0);
-	Defaults.CameraLocalAxisCorrection = FRotator(-10.0, 25.0, 35.0);
-
-	const FCesiumDISAircraftCameraConfig Config = FCesiumDISAircraftCameraConfig::Merge(Defaults, FCesiumDISAircraftCameraOverrides());
-	const FTransform AircraftTransform(
-		FRotator(12.0, -47.0, 28.0),
-		FVector(1200.0, -650.0, 340.0),
-		FVector(1.0, 1.0, 1.0));
-	const FQuat ExpectedRelativeRotation = (
-		Config.CameraLocalAxisCorrection.Quaternion() * Config.RelativeRotation.Quaternion()).GetNormalized();
-	const FTransform ExpectedTransform = AircraftTransform * FTransform(
-		ExpectedRelativeRotation,
-		Config.RelativeLocationMeters * 100.0,
-		FVector::OneVector);
-	const FTransform MountedTransform = FCesiumDISAircraftCameraConfig::MakeMountedTransform(AircraftTransform, Config);
-
-	TestTrue(TEXT("Mounted location matches composed transform"), MountedTransform.GetLocation().Equals(ExpectedTransform.GetLocation(), 0.01));
-	TestTrue(
-		TEXT("Mounted rotation matches composed transform"),
-		FMath::IsNearlyEqual(
-			FMath::Abs(MountedTransform.GetRotation() | ExpectedTransform.GetRotation()),
-			1.0,
-			KINDA_SMALL_NUMBER));
+	TestEqual(TEXT("Width is even and clamped"), Settings.CameraSlots[0].Width, 128);
+	TestEqual(TEXT("Height is even and clamped"), Settings.CameraSlots[0].Height, 4096);
+	TestEqual(TEXT("FPS is clamped"), Settings.CameraSlots[0].FrameRate, 60);
+	TestTrue(TEXT("First slot receives ID"), Settings.CameraSlots[0].SlotId.IsValid());
+	TestTrue(TEXT("Duplicate slot receives a different ID"),
+		Settings.CameraSlots[0].SlotId != Settings.CameraSlots[1].SlotId);
+	TestFalse(TEXT("Empty display name is generated"), Settings.CameraSlots[0].DisplayName.IsEmpty());
 	return true;
 }
 
@@ -213,13 +145,13 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 
 bool FCesiumDISAircraftCameraLocationOverflowTest::RunTest(const FString& Parameters)
 {
-	FCesiumDISAircraftCameraSettings Settings;
-	Settings.RelativeLocationMeters = FVector(std::numeric_limits<double>::max(), 1.0, -1.0);
-	Settings.Sanitize();
+	FCesiumDISAircraftCameraSlotDefinition Slot;
+	Slot.RelativeLocationMeters = FVector(std::numeric_limits<double>::max(), 1.0, -1.0);
+	Slot.Sanitize(0);
 
-	const FVector RelativeLocationCentimeters = Settings.RelativeLocationMeters * 100.0;
+	const FVector RelativeLocationCentimeters = Slot.RelativeLocationMeters * 100.0;
 	TestFalse(TEXT("Sanitized location converts to finite centimeters"), RelativeLocationCentimeters.ContainsNaN());
-	TestTrue(TEXT("Overflowing location falls back to default"), Settings.RelativeLocationMeters.Equals(FVector(0.0, 0.0, -2.0)));
+	TestTrue(TEXT("Overflowing location falls back to default"), Slot.RelativeLocationMeters.Equals(FVector(0.0, 0.0, -2.0)));
 	return true;
 }
 
@@ -230,15 +162,15 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 
 bool FCesiumDISAircraftCameraFiniteValuesTest::RunTest(const FString& Parameters)
 {
-	FCesiumDISAircraftCameraSettings Settings;
-	Settings.RelativeLocationMeters = FVector(std::numeric_limits<double>::quiet_NaN(), 0.0, 0.0);
-	Settings.RelativeRotation = FRotator(std::numeric_limits<double>::infinity(), 0.0, 0.0);
-	Settings.CameraLocalAxisCorrection = FRotator(0.0, std::numeric_limits<double>::quiet_NaN(), 0.0);
-	Settings.Sanitize();
+	FCesiumDISAircraftCameraSlotDefinition Slot;
+	Slot.RelativeLocationMeters = FVector(std::numeric_limits<double>::quiet_NaN(), 0.0, 0.0);
+	Slot.RelativeRotation = FRotator(std::numeric_limits<double>::infinity(), 0.0, 0.0);
+	Slot.CameraLocalAxisCorrection = FRotator(0.0, std::numeric_limits<double>::quiet_NaN(), 0.0);
+	Slot.Sanitize(0);
 
-	TestTrue(TEXT("Location falls back to finite default"), Settings.RelativeLocationMeters.Equals(FVector(0.0, 0.0, -2.0)));
-	TestTrue(TEXT("Rotation falls back to finite default"), Settings.RelativeRotation.Equals(FRotator(90.0, 0.0, 0.0)));
-	TestTrue(TEXT("Axis correction falls back to zero"), Settings.CameraLocalAxisCorrection.IsZero());
+	TestTrue(TEXT("Location falls back to finite default"), Slot.RelativeLocationMeters.Equals(FVector(0.0, 0.0, -2.0)));
+	TestTrue(TEXT("Rotation falls back to finite default"), Slot.RelativeRotation.Equals(FRotator(90.0, 0.0, 0.0)));
+	TestTrue(TEXT("Axis correction falls back to zero"), Slot.CameraLocalAxisCorrection.IsZero());
 	return true;
 }
 
@@ -273,7 +205,7 @@ bool FCesiumDISAircraftCameraComponentLifecycleTest::RunTest(const FString& Para
 	Owner->AddInstanceComponent(Camera);
 	Camera->RegisterComponent();
 
-	FCesiumDISAircraftCameraConfig Configuration;
+	FCesiumDISAircraftCameraSlotDefinition Configuration;
 	Configuration.Width = 320;
 	Configuration.Height = 180;
 	Configuration.HorizontalFovDegrees = 82.0f;

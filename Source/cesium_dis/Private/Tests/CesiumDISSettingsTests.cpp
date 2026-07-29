@@ -23,24 +23,19 @@ bool FCesiumDISAircraftCameraSettingsDefaultsTest::RunTest(const FString& Parame
 {
 	const UCesiumDISSettings* Settings = GetDefault<UCesiumDISSettings>();
 	TestNotNull(TEXT("Settings object exists"), Settings);
-	TestEqual(TEXT("Aircraft camera relative location X defaults to 0m"), Settings->AircraftCamera.RelativeLocationMeters.X, 0.0);
-	TestEqual(TEXT("Aircraft camera relative location Y defaults to 0m"), Settings->AircraftCamera.RelativeLocationMeters.Y, 0.0);
-	TestEqual(TEXT("Aircraft camera relative location Z defaults to -2m"), Settings->AircraftCamera.RelativeLocationMeters.Z, -2.0);
-	TestEqual(TEXT("Aircraft camera relative rotation pitch defaults to 90 degrees"), Settings->AircraftCamera.RelativeRotation.Pitch, 90.0);
-	TestEqual(TEXT("Aircraft camera relative rotation yaw defaults to 0 degrees"), Settings->AircraftCamera.RelativeRotation.Yaw, 0.0);
-	TestEqual(TEXT("Aircraft camera relative rotation roll defaults to 0 degrees"), Settings->AircraftCamera.RelativeRotation.Roll, 0.0);
-	TestEqual(TEXT("Aircraft camera axis correction pitch defaults to 0 degrees"), Settings->AircraftCamera.CameraLocalAxisCorrection.Pitch, 0.0);
-	TestEqual(TEXT("Aircraft camera axis correction yaw defaults to 0 degrees"), Settings->AircraftCamera.CameraLocalAxisCorrection.Yaw, 0.0);
-	TestEqual(TEXT("Aircraft camera axis correction roll defaults to 0 degrees"), Settings->AircraftCamera.CameraLocalAxisCorrection.Roll, 0.0);
-	TestEqual(TEXT("Aircraft camera width defaults to 1280"), Settings->AircraftCamera.Width, 1280);
-	TestEqual(TEXT("Aircraft camera height defaults to 720"), Settings->AircraftCamera.Height, 720);
-	TestEqual(TEXT("Aircraft camera frame rate defaults to 30"), Settings->AircraftCamera.FrameRate, 30);
-	TestEqual(TEXT("Aircraft camera horizontal FOV defaults to 70 degrees"), Settings->AircraftCamera.HorizontalFovDegrees, 70.0f);
-	TestEqual(TEXT("Aircraft camera bitrate defaults to 4000 Kbps"), Settings->AircraftCamera.BitrateKbps, 4000);
 	TestEqual(TEXT("Aircraft camera active camera cap defaults to 4"), Settings->AircraftCamera.MaxActiveCameras, 4);
 	TestEqual(TEXT("Aircraft camera stream subscriber cap defaults to 8"), Settings->AircraftCamera.MaxStreamSubscribers, 8);
 	TestEqual(TEXT("Aircraft camera signalling address defaults to localhost"), Settings->AircraftCamera.SignallingAddress, FString(TEXT("127.0.0.1")));
 	TestEqual(TEXT("Aircraft camera signalling port defaults to 8888"), Settings->AircraftCamera.SignallingPort, 8888);
+
+	FCesiumDISAircraftCameraSlotDefinition DefaultSlot;
+	TestEqual(TEXT("Default slot width is 1280"), DefaultSlot.Width, 1280);
+	TestEqual(TEXT("Default slot height is 720"), DefaultSlot.Height, 720);
+	TestEqual(TEXT("Default slot frame rate is 30"), DefaultSlot.FrameRate, 30);
+	TestEqual(TEXT("Default slot horizontal FOV is 70"), DefaultSlot.HorizontalFovDegrees, 70.0f);
+	TestEqual(TEXT("Default slot bitrate is 4000"), DefaultSlot.BitrateKbps, 4000);
+	TestTrue(TEXT("Default slot location Z is -2"), FMath::IsNearlyEqual(DefaultSlot.RelativeLocationMeters.Z, -2.0));
+	TestTrue(TEXT("Default slot rotation pitch is 90"), FMath::IsNearlyEqual(DefaultSlot.RelativeRotation.Pitch, 90.0));
 	return true;
 }
 

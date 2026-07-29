@@ -85,7 +85,7 @@ struct FCesiumDISMainMenuSettings
 	bool bShowIcons = true;                    // 是否显示实体图标
 	float IconDistanceThresholdMeters = 1000.f;// 图标显示距离阈值（米），超过此距离不显示图标
 	ECesiumDISMovementMode MovementMode = ECesiumDISMovementMode::DeadReckoningSmoothed; // 实体运动模式，默认为航位推算平滑
-	FCesiumDISAircraftCameraSettings AircraftCamera; // 飞机跟随相机的设置
+	FCesiumDISAircraftCameraGlobalSettings AircraftCamera; // 飞机跟随相机的设置
 
 	/**
 	 * 获取运动模式的显示文本

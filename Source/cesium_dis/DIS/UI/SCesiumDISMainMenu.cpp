@@ -584,98 +584,87 @@ TSharedRef<SWidget> SCesiumDISMainMenu::BuildCameraList()
 // 构建机载相机设置列表
 TSharedRef<SWidget> SCesiumDISMainMenu::BuildAircraftCameraList()
 {
-	// 获取机载相机设置引用
-	const FCesiumDISAircraftCameraSettings& Camera = Settings.AircraftCamera;
+	const FCesiumDISAircraftCameraGlobalSettings& Global = Settings.AircraftCamera;
+	if (Global.CameraSlots.Num() == 0)
+	{
+		Settings.AircraftCamera.CameraSlots.AddDefaulted();
+	}
+	const FCesiumDISAircraftCameraSlotDefinition& Slot = Settings.AircraftCamera.CameraSlots[0];
 	return SNew(SVerticalBox)
-		// 相对位置 X
 		+ SVerticalBox::Slot().AutoHeight()
 		[
 			BuildSettingsRow(FText::FromString(TEXT("相对位置 X（米）")),
-				BuildEditableValue(AircraftLocationXEdit, FString::SanitizeFloat(Camera.RelativeLocationMeters.X)))
+				BuildEditableValue(AircraftLocationXEdit, FString::SanitizeFloat(Slot.RelativeLocationMeters.X)))
 		]
-		// 相对位置 Y
 		+ SVerticalBox::Slot().AutoHeight()
 		[
 			BuildSettingsRow(FText::FromString(TEXT("相对位置 Y（米）")),
-				BuildEditableValue(AircraftLocationYEdit, FString::SanitizeFloat(Camera.RelativeLocationMeters.Y)))
+				BuildEditableValue(AircraftLocationYEdit, FString::SanitizeFloat(Slot.RelativeLocationMeters.Y)))
 		]
-		// 相对位置 Z
 		+ SVerticalBox::Slot().AutoHeight()
 		[
 			BuildSettingsRow(FText::FromString(TEXT("相对位置 Z（米）")),
-				BuildEditableValue(AircraftLocationZEdit, FString::SanitizeFloat(Camera.RelativeLocationMeters.Z)))
+				BuildEditableValue(AircraftLocationZEdit, FString::SanitizeFloat(Slot.RelativeLocationMeters.Z)))
 		]
-		// 俯仰角
 		+ SVerticalBox::Slot().AutoHeight()
 		[
 			BuildSettingsRow(FText::FromString(TEXT("俯仰角 Pitch")),
-				BuildEditableValue(AircraftPitchEdit, FString::SanitizeFloat(Camera.RelativeRotation.Pitch)))
+				BuildEditableValue(AircraftPitchEdit, FString::SanitizeFloat(Slot.RelativeRotation.Pitch)))
 		]
-		// 偏航角
 		+ SVerticalBox::Slot().AutoHeight()
 		[
 			BuildSettingsRow(FText::FromString(TEXT("偏航角 Yaw")),
-				BuildEditableValue(AircraftYawEdit, FString::SanitizeFloat(Camera.RelativeRotation.Yaw)))
+				BuildEditableValue(AircraftYawEdit, FString::SanitizeFloat(Slot.RelativeRotation.Yaw)))
 		]
-		// 横滚角
 		+ SVerticalBox::Slot().AutoHeight()
 		[
 			BuildSettingsRow(FText::FromString(TEXT("横滚角 Roll")),
-				BuildEditableValue(AircraftRollEdit, FString::SanitizeFloat(Camera.RelativeRotation.Roll)))
+				BuildEditableValue(AircraftRollEdit, FString::SanitizeFloat(Slot.RelativeRotation.Roll)))
 		]
-		// 画面宽度
 		+ SVerticalBox::Slot().AutoHeight()
 		[
 			BuildSettingsRow(FText::FromString(TEXT("画面宽度")),
-				BuildEditableValue(AircraftWidthEdit, FString::FromInt(Camera.Width)))
+				BuildEditableValue(AircraftWidthEdit, FString::FromInt(Slot.Width)))
 		]
-		// 画面高度
 		+ SVerticalBox::Slot().AutoHeight()
 		[
 			BuildSettingsRow(FText::FromString(TEXT("画面高度")),
-				BuildEditableValue(AircraftHeightEdit, FString::FromInt(Camera.Height)))
+				BuildEditableValue(AircraftHeightEdit, FString::FromInt(Slot.Height)))
 		]
-		// 帧率
 		+ SVerticalBox::Slot().AutoHeight()
 		[
 			BuildSettingsRow(FText::FromString(TEXT("帧率")),
-				BuildEditableValue(AircraftFrameRateEdit, FString::FromInt(Camera.FrameRate)))
+				BuildEditableValue(AircraftFrameRateEdit, FString::FromInt(Slot.FrameRate)))
 		]
-		// 水平视场角
 		+ SVerticalBox::Slot().AutoHeight()
 		[
 			BuildSettingsRow(FText::FromString(TEXT("水平视场角")),
-				BuildEditableValue(AircraftFovEdit, FString::SanitizeFloat(Camera.HorizontalFovDegrees)))
+				BuildEditableValue(AircraftFovEdit, FString::SanitizeFloat(Slot.HorizontalFovDegrees)))
 		]
-		// 码率
 		+ SVerticalBox::Slot().AutoHeight()
 		[
 			BuildSettingsRow(FText::FromString(TEXT("码率（Kbps）")),
-				BuildEditableValue(AircraftBitrateEdit, FString::FromInt(Camera.BitrateKbps)))
+				BuildEditableValue(AircraftBitrateEdit, FString::FromInt(Slot.BitrateKbps)))
 		]
-		// 最大启用相机数
 		+ SVerticalBox::Slot().AutoHeight()
 		[
 			BuildSettingsRow(FText::FromString(TEXT("最大启用相机数")),
-				BuildEditableValue(AircraftMaxActiveEdit, FString::FromInt(Camera.MaxActiveCameras)))
+				BuildEditableValue(AircraftMaxActiveEdit, FString::FromInt(Global.MaxActiveCameras)))
 		]
-		// 最大流订阅数
 		+ SVerticalBox::Slot().AutoHeight()
 		[
 			BuildSettingsRow(FText::FromString(TEXT("最大流订阅数")),
-				BuildEditableValue(AircraftMaxSubscribersEdit, FString::FromInt(Camera.MaxStreamSubscribers)))
+				BuildEditableValue(AircraftMaxSubscribersEdit, FString::FromInt(Global.MaxStreamSubscribers)))
 		]
-		// 信令地址
 		+ SVerticalBox::Slot().AutoHeight()
 		[
 			BuildSettingsRow(FText::FromString(TEXT("信令地址")),
-				BuildEditableValue(AircraftSignallingAddressEdit, Camera.SignallingAddress))
+				BuildEditableValue(AircraftSignallingAddressEdit, Global.SignallingAddress))
 		]
-		// 信令端口
 		+ SVerticalBox::Slot().AutoHeight()
 		[
 			BuildSettingsRow(FText::FromString(TEXT("信令端口")),
-				BuildEditableValue(AircraftSignallingPortEdit, FString::FromInt(Camera.SignallingPort)))
+				BuildEditableValue(AircraftSignallingPortEdit, FString::FromInt(Global.SignallingPort)))
 		];
 }
 
@@ -857,57 +846,62 @@ FReply SCesiumDISMainMenu::OnConfirmClicked()
 		Settings.IconDistanceThresholdMeters = FCString::Atof(*IconDistanceEdit->GetText().ToString());
 	}
 	// 机载相机设置
+	if (Settings.AircraftCamera.CameraSlots.Num() == 0)
+	{
+		Settings.AircraftCamera.CameraSlots.AddDefaulted();
+	}
+	FCesiumDISAircraftCameraSlotDefinition& Slot = Settings.AircraftCamera.CameraSlots[0];
 	if (AircraftLocationXEdit.IsValid())
 	{
-		Settings.AircraftCamera.RelativeLocationMeters.X =
+		Slot.RelativeLocationMeters.X =
 			FCString::Atof(*AircraftLocationXEdit->GetText().ToString());
 	}
 	if (AircraftLocationYEdit.IsValid())
 	{
-		Settings.AircraftCamera.RelativeLocationMeters.Y =
+		Slot.RelativeLocationMeters.Y =
 			FCString::Atof(*AircraftLocationYEdit->GetText().ToString());
 	}
 	if (AircraftLocationZEdit.IsValid())
 	{
-		Settings.AircraftCamera.RelativeLocationMeters.Z =
+		Slot.RelativeLocationMeters.Z =
 			FCString::Atof(*AircraftLocationZEdit->GetText().ToString());
 	}
 	if (AircraftPitchEdit.IsValid())
 	{
-		Settings.AircraftCamera.RelativeRotation.Pitch =
+		Slot.RelativeRotation.Pitch =
 			FCString::Atof(*AircraftPitchEdit->GetText().ToString());
 	}
 	if (AircraftYawEdit.IsValid())
 	{
-		Settings.AircraftCamera.RelativeRotation.Yaw =
+		Slot.RelativeRotation.Yaw =
 			FCString::Atof(*AircraftYawEdit->GetText().ToString());
 	}
 	if (AircraftRollEdit.IsValid())
 	{
-		Settings.AircraftCamera.RelativeRotation.Roll =
+		Slot.RelativeRotation.Roll =
 			FCString::Atof(*AircraftRollEdit->GetText().ToString());
 	}
 	if (AircraftWidthEdit.IsValid())
 	{
-		Settings.AircraftCamera.Width = FCString::Atoi(*AircraftWidthEdit->GetText().ToString());
+		Slot.Width = FCString::Atoi(*AircraftWidthEdit->GetText().ToString());
 	}
 	if (AircraftHeightEdit.IsValid())
 	{
-		Settings.AircraftCamera.Height = FCString::Atoi(*AircraftHeightEdit->GetText().ToString());
+		Slot.Height = FCString::Atoi(*AircraftHeightEdit->GetText().ToString());
 	}
 	if (AircraftFrameRateEdit.IsValid())
 	{
-		Settings.AircraftCamera.FrameRate =
+		Slot.FrameRate =
 			FCString::Atoi(*AircraftFrameRateEdit->GetText().ToString());
 	}
 	if (AircraftFovEdit.IsValid())
 	{
-		Settings.AircraftCamera.HorizontalFovDegrees =
+		Slot.HorizontalFovDegrees =
 			FCString::Atof(*AircraftFovEdit->GetText().ToString());
 	}
 	if (AircraftBitrateEdit.IsValid())
 	{
-		Settings.AircraftCamera.BitrateKbps =
+		Slot.BitrateKbps =
 			FCString::Atoi(*AircraftBitrateEdit->GetText().ToString());
 	}
 	if (AircraftMaxActiveEdit.IsValid())
@@ -931,8 +925,7 @@ FReply SCesiumDISMainMenu::OnConfirmClicked()
 			FCString::Atoi(*AircraftSignallingPortEdit->GetText().ToString());
 	}
 
-	// 数据清理和校验
-	Settings.AircraftCamera.Sanitize();  // 清理机载相机设置
+	Settings.AircraftCamera.Sanitize();
 	Settings.Sanitize();                  // 清理主菜单设置
 	// 执行确认回调
 	OnConfirm.ExecuteIfBound(Settings);

@@ -160,7 +160,7 @@ public:
 
 	// 飞机相机设置（跟随特定飞机实体的相机配置）
 	UPROPERTY(EditAnywhere, Config, BlueprintReadOnly, Category = "Cesium DIS|Aircraft Camera")
-	FCesiumDISAircraftCameraSettings AircraftCamera;
+	FCesiumDISAircraftCameraGlobalSettings AircraftCamera;
 
 	// 截图 HTTP 服务设置
 	UPROPERTY(EditAnywhere, Config, BlueprintReadOnly, Category = "Cesium DIS|Capture HTTP")

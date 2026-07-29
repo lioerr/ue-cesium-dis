@@ -2275,7 +2275,7 @@ void ACesiumDISDemoManager::ShowSelectedEntityPanel()
 						return FText::FromString(TEXT("相机服务不可用"));
 					}
 
-					FCesiumDISAircraftCameraConfig Config;
+					FCesiumDISAircraftCameraSlotDefinition Config;
 					const FString StreamerId = WeakCameraService->GetStreamerId(PanelEntityId);
 					if (!WeakCameraService->TryGetConfiguration(PanelEntityId, Config))
 					{

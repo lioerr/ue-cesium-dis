@@ -1,8 +1,7 @@
-// 包含对应的头文件
 #include "DIS/AircraftCamera/CesiumDISAircraftCameraComponent.h"
 
-// 包含 Cesium 相机管理器头文件
 #include "CesiumCameraManager.h"
+#include "CesiumDISSettings.h"
 // 包含场景捕获组件 2D 头文件
 #include "Components/SceneCaptureComponent2D.h"
 // 包含场景组件头文件
@@ -29,12 +28,12 @@ UCesiumDISAircraftCameraComponent::UCesiumDISAircraftCameraComponent()
 }
 
 // 应用相机配置
-void UCesiumDISAircraftCameraComponent::ApplyConfiguration(const FCesiumDISAircraftCameraConfig& InConfiguration)
+void UCesiumDISAircraftCameraComponent::ApplyConfiguration(const FCesiumDISAircraftCameraSlotDefinition& InConfiguration)
 {
 	StopVideoStreamer();               // 停止当前的视频流
 	bVideoStreamerStartFailed = false;  // 重置失败标志
 	Configuration = InConfiguration;    // 保存配置
-	Configuration.Sanitize();           // 数据清理和校验
+	Configuration.Sanitize(0);
 	UpdateCaptureState();               // 更新捕获状态
 }
 
@@ -235,19 +234,20 @@ bool UCesiumDISAircraftCameraComponent::EnsureVideoStreamer()
 			});
 	}
 
-	// 设置最大订阅者数
-	VideoStreamer->SetMaxSubscribers(Configuration.MaxStreamSubscribers);
-	// 如果已在推流，跳过
+	const UCesiumDISSettings* GlobalSettings = GetDefault<UCesiumDISSettings>();
+	const FCesiumDISAircraftCameraGlobalSettings& Global =
+		GlobalSettings ? GlobalSettings->AircraftCamera : FCesiumDISAircraftCameraGlobalSettings();
+
+	VideoStreamer->SetMaxSubscribers(Global.MaxStreamSubscribers);
 	if (VideoStreamer->IsStreaming()) { return true; }
 
-	// 启动视频流
 	FString Error;
 	const bool bStarted = VideoStreamer->Start(
-		RenderTarget,                    // 渲染目标
-		Configuration.FrameRate,         // 帧率
-		Configuration.BitrateKbps,       // 码率
-		Configuration.MakeSignallingServerURL(),  // 信令服务器 URL
-		Error);                          // 错误信息
+		RenderTarget,
+		Configuration.FrameRate,
+		Configuration.BitrateKbps,
+		Global.MakeSignallingServerURL(),
+		Error);
 	bVideoStreamerStartFailed = !bStarted;
 	return bStarted;
 }

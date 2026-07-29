@@ -23,14 +23,21 @@ bool FCesiumDISAircraftCameraSettingsDefaultsTest::RunTest(const FString& Parame
 {
 	const UCesiumDISSettings* Settings = GetDefault<UCesiumDISSettings>();
 	TestNotNull(TEXT("Settings object exists"), Settings);
-	TestEqual(TEXT("Aircraft camera active camera cap defaults to 4"), Settings->AircraftCamera.MaxActiveCameras, 4);
-	TestEqual(TEXT("Aircraft camera stream subscriber cap defaults to 8"), Settings->AircraftCamera.MaxStreamSubscribers, 8);
-	TestEqual(TEXT("Aircraft camera signalling address defaults to localhost"), Settings->AircraftCamera.SignallingAddress, FString(TEXT("127.0.0.1")));
-	TestEqual(TEXT("Aircraft camera signalling port defaults to 8888"), Settings->AircraftCamera.SignallingPort, 8888);
+	TestEqual(TEXT("Default max active cameras"), Settings->AircraftCamera.MaxActiveCameras, 4);
+	TestEqual(TEXT("Default max stream subscribers"), Settings->AircraftCamera.MaxStreamSubscribers, 8);
+	TestEqual(TEXT("Default signalling address"), Settings->AircraftCamera.SignallingAddress, FString(TEXT("127.0.0.1")));
+	TestEqual(TEXT("Default signalling port"), Settings->AircraftCamera.SignallingPort, 8888);
+
+	TestTrue(TEXT("At least one global slot exists"), Settings->AircraftCamera.CameraSlots.Num() > 0);
+	if (Settings->AircraftCamera.CameraSlots.Num() > 0)
+	{
+		const FCesiumDISAircraftCameraSlotDefinition& Slot = Settings->AircraftCamera.CameraSlots[0];
+		TestTrue(TEXT("Default slot has stable ID"), Slot.SlotId.IsValid());
+		TestEqual(TEXT("Default slot width"), Slot.Width, 1280);
+		TestEqual(TEXT("Default slot height"), Slot.Height, 720);
+	}
 
 	FCesiumDISAircraftCameraSlotDefinition DefaultSlot;
-	TestEqual(TEXT("Default slot width is 1280"), DefaultSlot.Width, 1280);
-	TestEqual(TEXT("Default slot height is 720"), DefaultSlot.Height, 720);
 	TestEqual(TEXT("Default slot frame rate is 30"), DefaultSlot.FrameRate, 30);
 	TestEqual(TEXT("Default slot horizontal FOV is 70"), DefaultSlot.HorizontalFovDegrees, 70.0f);
 	TestEqual(TEXT("Default slot bitrate is 4000"), DefaultSlot.BitrateKbps, 4000);

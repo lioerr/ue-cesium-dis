@@ -41,6 +41,9 @@ bool FCesiumDISMainMenuSettingsSanitizeTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("Zoom sensitivity clamps to minimum 1"), Settings.ZoomSensitivity, 1.f);
 	TestEqual(TEXT("Icon distance clamps to minimum 10m"), Settings.IconDistanceThresholdMeters, 10.f);
 
+	TestTrue(TEXT("AircraftCamera.Sanitize called via global Sanitize"),
+		Settings.AircraftCamera.MaxActiveCameras >= 1);
+
 	TestEqual(
 		TEXT("Cycle from raw PDU goes to dead reckoning"),
 		FCesiumDISMainMenuSettings::CycleMovementMode(ECesiumDISMovementMode::RawPDU),

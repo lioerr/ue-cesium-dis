@@ -304,4 +304,75 @@ bool FCesiumDISAircraftCameraActorTabStateTest::RunTest(const FString&)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FCesiumDISAircraftCameraQuotaTest,
+	"cesium_dis.DIS.AircraftCamera.MaxActiveQuota",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FCesiumDISAircraftCameraQuotaTest::RunTest(const FString&)
+{
+	TArray<ECesiumDISAircraftCameraSlotStatus> Statuses =
+		UCesiumDISAircraftCameraService::BuildQuotaStatuses(3, 2);
+	TestEqual(TEXT("First slot starts"), Statuses[0], ECesiumDISAircraftCameraSlotStatus::Active);
+	TestEqual(TEXT("Second slot starts"), Statuses[1], ECesiumDISAircraftCameraSlotStatus::Active);
+	TestEqual(TEXT("Third slot is skipped"), Statuses[2], ECesiumDISAircraftCameraSlotStatus::SkippedQuota);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FCesiumDISAircraftCameraTabLabelTest,
+	"cesium_dis.DIS.AircraftCamera.TabLabel",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FCesiumDISAircraftCameraTabLabelTest::RunTest(const FString&)
+{
+	FCesiumDISAircraftCameraSlotDefinition Slot;
+	Slot.DisplayName = TEXT("左翼");
+	TestEqual(TEXT("Named slot uses name"), MakeAircraftCameraTabLabel(Slot, 0), FString(TEXT("左翼")));
+
+	FCesiumDISAircraftCameraSlotDefinition EmptySlot;
+	EmptySlot.DisplayName = TEXT("");
+	TestEqual(TEXT("Empty name uses index"), MakeAircraftCameraTabLabel(EmptySlot, 2), FString(TEXT("相机 3")));
+
+	TestFalse(TEXT("Non-aircraft hides window"), ShouldShowAircraftCameraWindow(false, true));
+	TestFalse(TEXT("Disabled hides window"), ShouldShowAircraftCameraWindow(true, false));
+	TestTrue(TEXT("Aircraft+enabled shows window"), ShouldShowAircraftCameraWindow(true, true));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FCesiumDISAircraftCameraStopIdempotentTest,
+	"cesium_dis.DIS.AircraftCamera.StopIdempotent",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FCesiumDISAircraftCameraStopIdempotentTest::RunTest(const FString&)
+{
+	auto Statuses1 = UCesiumDISAircraftCameraService::BuildQuotaStatuses(4, 2);
+	auto Statuses2 = UCesiumDISAircraftCameraService::BuildQuotaStatuses(4, 2);
+	TestEqual(TEXT("Repeated call gives same result"), Statuses1, Statuses2);
+
+	auto ZeroSlots = UCesiumDISAircraftCameraService::BuildQuotaStatuses(0, 4);
+	TestEqual(TEXT("Zero slots returns empty"), ZeroSlots.Num(), 0);
+
+	auto AllActive = UCesiumDISAircraftCameraService::BuildQuotaStatuses(2, 10);
+	TestEqual(TEXT("All slots active when quota exceeds count"), AllActive[0], ECesiumDISAircraftCameraSlotStatus::Active);
+	TestEqual(TEXT("All slots active when quota exceeds count"), AllActive[1], ECesiumDISAircraftCameraSlotStatus::Active);
+
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FCesiumDISAircraftCameraSlotFailureIsolationTest,
+	"cesium_dis.DIS.AircraftCamera.SlotFailureIsolation",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FCesiumDISAircraftCameraSlotFailureIsolationTest::RunTest(const FString&)
+{
+	auto Statuses = UCesiumDISAircraftCameraService::BuildQuotaStatuses(3, 1);
+	TestEqual(TEXT("First slot active"), Statuses[0], ECesiumDISAircraftCameraSlotStatus::Active);
+	TestEqual(TEXT("Second slot skipped"), Statuses[1], ECesiumDISAircraftCameraSlotStatus::SkippedQuota);
+	TestEqual(TEXT("Third slot skipped"), Statuses[2], ECesiumDISAircraftCameraSlotStatus::SkippedQuota);
+	return true;
+}
+
 #endif

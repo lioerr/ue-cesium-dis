@@ -219,3 +219,13 @@ float ZoomSensitivity = 500.0f;
 - 所有快捷键都在`Config/DefaultInput.ini`中定义
 - 相机控制逻辑在`Source/cesium_dis/DIS/CesiumDISDemoManager.cpp`中实现
 - UI渲染在`Source/cesium_dis/DIS/CesiumDISDemoManager.cpp`的Tick函数中
+
+## 多槽位机载相机
+
+- [ ] 在设置菜单新增、删除和排序至少三个槽位，重启后确认顺序和参数仍存在
+- [ ] 选择飞机但不开启总开关，确认不显示相机窗口且没有采集/推流
+- [ ] 开启总开关，确认出现横向 Tab，全部有效槽位开始推流，切换 Tab 仅改变预览画面
+- [ ] 切换到另一架飞机或取消选择，确认前一架的所有流停止且窗口隐藏
+- [ ] 将槽位数设置为高于 MaxActiveCameras，确认仅靠前槽位运行，其他 Tab 显示上限提示
+- [ ] 删除飞机、停止接收、切换关卡和结束 PIE，确认无崩溃、无残留 Streamer、无 Cesium 相机注册
+- [ ] Actor 销毁后重建同 EntityID 实体，确认相机状态为默认关闭（不恢复）

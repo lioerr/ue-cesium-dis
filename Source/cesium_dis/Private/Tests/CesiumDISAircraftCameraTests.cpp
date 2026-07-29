@@ -1,5 +1,6 @@
 #if WITH_DEV_AUTOMATION_TESTS
 
+#include "DIS/Entity/CesiumDISEntityActor.h"
 #include "DIS/AircraftCamera/CesiumDISAircraftCameraComponent.h"
 #include "DIS/AircraftCamera/CesiumDISAircraftCameraService.h"
 #include "DIS/AircraftCamera/CesiumDISAircraftCameraTypes.h"
@@ -267,6 +268,37 @@ bool FCesiumDISAircraftCameraComponentLifecycleTest::RunTest(const FString& Para
 		AutomaticCameraManager->SceneCaptures.Contains(DestroyedProxy));
 
 	Owner->Destroy();
+	World->DestroyWorld(false);
+	GEngine->DestroyWorldContext(World);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FCesiumDISAircraftCameraActorTabStateTest,
+	"cesium_dis.DIS.AircraftCamera.ActorTabState",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FCesiumDISAircraftCameraActorTabStateTest::RunTest(const FString&)
+{
+	const FName WorldName = MakeUniqueObjectName(
+		GetTransientPackage(),
+		UWorld::StaticClass(),
+		TEXT("ActorTabStateTestWorld"));
+	UWorld* World = UWorld::CreateWorld(EWorldType::Game, false, WorldName);
+	FWorldContext& WorldContext = GEngine->CreateNewWorldContext(EWorldType::Game);
+	WorldContext.SetCurrentWorld(World);
+
+	ACesiumDISEntityActor* Entity = World->SpawnActor<ACesiumDISEntityActor>();
+
+	Entity->SetCameraViewEnabled(true);
+	TestTrue(TEXT("Actor stores camera-view switch"), Entity->IsCameraViewEnabled());
+
+	Entity->SetActiveCameraTabIndex(99);
+	TestEqual(TEXT("Empty slots clamp tab to zero"), Entity->GetActiveCameraTabIndex(), 0);
+
+	Entity->SetCameraViewEnabled(false);
+	TestFalse(TEXT("Actor clears camera-view switch"), Entity->IsCameraViewEnabled());
+
 	World->DestroyWorld(false);
 	GEngine->DestroyWorldContext(World);
 	return true;

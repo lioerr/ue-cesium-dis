@@ -2,6 +2,7 @@
 #include "CesiumDISEntityActor.h"
 
 // 包含 DIS 状态转换器头文件
+#include "CesiumDISAircraftCameraComponent.h"
 #include "CesiumDISStateConverter.h"
 // 包含轨迹组件头文件
 #include "CesiumDISTrailComponent.h"
@@ -154,7 +155,8 @@ void ACesiumDISEntityActor::BeginPlay()
 // 游戏结束回调
 void ACesiumDISEntityActor::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
-	// 从演示管理器注销实体
+	DestroyCameraSlots();
+
 	if (ACesiumDISDemoManager* Manager = ACesiumDISDemoManager::Get(this))
 	{
 		Manager->UnregisterEntity(EntityID);
@@ -715,6 +717,77 @@ void ACesiumDISEntityActor::SetSelected(bool bSelected)
 {
 	if (SelectionIndicator)
 	{
-		SelectionIndicator->SetVisibility(bSelected);  // 显示/隐藏选中指示器
+		SelectionIndicator->SetVisibility(bSelected);
 	}
+}
+
+void ACesiumDISEntityActor::SetCameraViewEnabled(bool bEnabled)
+{
+	bCameraViewEnabled = bEnabled;
+}
+
+void ACesiumDISEntityActor::SetActiveCameraTabIndex(int32 InIndex)
+{
+	ActiveCameraTabIndex = FMath::Clamp(InIndex, 0, FMath::Max(0, AircraftCameraSlots.Num() - 1));
+}
+
+UTextureRenderTarget2D* ACesiumDISEntityActor::GetCameraSlotRenderTarget(int32 SlotIndex) const
+{
+	if (AircraftCameraSlots.IsValidIndex(SlotIndex) && AircraftCameraSlots[SlotIndex].Component)
+	{
+		return AircraftCameraSlots[SlotIndex].Component->GetRenderTarget();
+	}
+	return nullptr;
+}
+
+void ACesiumDISEntityActor::RebuildCameraSlots(const FCesiumDISAircraftCameraGlobalSettings& Settings)
+{
+	DestroyCameraSlots();
+
+	for (const FCesiumDISAircraftCameraSlotDefinition& SlotDef : Settings.CameraSlots)
+	{
+		UCesiumDISAircraftCameraComponent* Comp = NewObject<UCesiumDISAircraftCameraComponent>(this);
+		AddInstanceComponent(Comp);
+		Comp->RegisterComponent();
+		Comp->ApplyConfiguration(SlotDef);
+		Comp->SetStreamerId(FString::Printf(
+			TEXT("aircraft-%d-%d-%d-%s"),
+			EntityID.Site, EntityID.Application, EntityID.Entity,
+			*SlotDef.SlotId.ToString(EGuidFormats::Digits)));
+
+		FCesiumDISAircraftCameraSlotRuntime Slot;
+		Slot.SlotId = SlotDef.SlotId;
+		Slot.Component = Comp;
+		Slot.Status = ECesiumDISAircraftCameraSlotStatus::Inactive;
+		AircraftCameraSlots.Add(MoveTemp(Slot));
+	}
+}
+
+void ACesiumDISEntityActor::StopAllCameraSlots()
+{
+	for (FCesiumDISAircraftCameraSlotRuntime& Slot : AircraftCameraSlots)
+	{
+		if (Slot.Component)
+		{
+			Slot.Component->SetPreviewRequested(false);
+			Slot.Component->SetStreamSubscriberCount(0);
+			Slot.Component->SetCameraEnabled(false);
+		}
+		Slot.Status = ECesiumDISAircraftCameraSlotStatus::Inactive;
+	}
+}
+
+void ACesiumDISEntityActor::DestroyCameraSlots()
+{
+	StopAllCameraSlots();
+
+	for (FCesiumDISAircraftCameraSlotRuntime& Slot : AircraftCameraSlots)
+	{
+		if (Slot.Component)
+		{
+			Slot.Component->DestroyComponent();
+		}
+	}
+	AircraftCameraSlots.Empty();
+	ActiveCameraTabIndex = 0;
 }

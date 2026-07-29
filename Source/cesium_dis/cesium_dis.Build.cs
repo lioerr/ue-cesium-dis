@@ -31,7 +31,8 @@ public class cesium_dis : ModuleRules
 			"Niagara",
 			"HTTPServer",
 			"ImageWrapper",
-			"RenderCore"
+			"RenderCore",
+			"Niagara"
 		});
 
 		PrivateDependencyModuleNames.AddRange(new string[] { "PixelStreaming" });
@@ -43,6 +44,7 @@ public class cesium_dis : ModuleRules
 		PublicIncludePaths.Add(Path.Combine(ModuleDirectory, "DIS", "Camera"));
 		PublicIncludePaths.Add(Path.Combine(ModuleDirectory, "DIS", "UI"));
 		PublicIncludePaths.Add(Path.Combine(ModuleDirectory, "DIS", "Utils"));
+		PublicIncludePaths.Add(Path.Combine(ModuleDirectory, "DIS", "AircraftCamera"));
 		PublicIncludePaths.Add(Path.Combine(ModuleDirectory, "DIS", "Capture"));
 
 		// Uncomment if you are using Slate UI

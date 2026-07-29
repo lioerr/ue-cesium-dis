@@ -8,6 +8,7 @@
 // 包含 Actor 基类头文件
 #include "GameFramework/Actor.h"
 // 包含实体 HUD 数据头文件
+#include "CesiumDISAircraftCameraTypes.h"
 #include "CesiumDISEntityHudData.h"
 // 包含视觉配置文件头文件
 #include "CesiumDISVisualProfile.h"
@@ -21,6 +22,8 @@
 #include "CesiumDISEntityActor.generated.h"
 
 // 前置声明：Cesium 地球锚点组件
+class UCesiumDISAircraftCameraComponent;
+class UTextureRenderTarget2D;
 class UCesiumGlobeAnchorComponent;
 // 前置声明：轨迹组件
 class UCesiumDISTrailComponent;
@@ -46,6 +49,14 @@ class UCesiumDISEntityIconWidget;
  * 集成 Cesium 地球锚点组件用于地理坐标定位
  * 支持相机跟随、轨迹记录、标签/图标显示等功能
  */
+struct FCesiumDISAircraftCameraSlotRuntime
+{
+	FGuid SlotId;
+	TObjectPtr<UCesiumDISAircraftCameraComponent> Component = nullptr;
+	ECesiumDISAircraftCameraSlotStatus Status = ECesiumDISAircraftCameraSlotStatus::Inactive;
+	FString LastError;
+};
+
 UCLASS(BlueprintType)
 class CESIUM_DIS_API ACesiumDISEntityActor : public AActor, public IDISInterface
 {
@@ -134,6 +145,16 @@ public:
 	void AddCameraOrbitInput(float YawDelta, float PitchDelta);
 	// 添加相机缩放输入
 	void AddCameraZoomInput(float ZoomDelta);
+
+	void SetCameraViewEnabled(bool bEnabled);
+	bool IsCameraViewEnabled() const { return bCameraViewEnabled; }
+	void SetActiveCameraTabIndex(int32 InIndex);
+	int32 GetActiveCameraTabIndex() const { return ActiveCameraTabIndex; }
+	int32 GetCameraSlotCount() const { return AircraftCameraSlots.Num(); }
+	UTextureRenderTarget2D* GetCameraSlotRenderTarget(int32 SlotIndex) const;
+	void RebuildCameraSlots(const FCesiumDISAircraftCameraGlobalSettings& Settings);
+	void StopAllCameraSlots();
+	void DestroyCameraSlots();
 
 	// 单次更新最大移动距离（米），超过此值视为跳跃
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Cesium DIS|Movement", meta = (ClampMin = "0.0"))
@@ -295,4 +316,8 @@ private:
 
 	/** 收到最后一个 EntityState PDU 时的世界时间（用于 HUD 显示） */
 	float LastEntityStateWorldTime = -1.0f;
+
+	bool bCameraViewEnabled = false;
+	int32 ActiveCameraTabIndex = 0;
+	TArray<FCesiumDISAircraftCameraSlotRuntime> AircraftCameraSlots;
 };

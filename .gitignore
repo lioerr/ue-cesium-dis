@@ -36,3 +36,4 @@ cesium-request-cache.sqlite-wal
 *.tmp
 __pycache__/
 *.pyc
+commit_msg.txt

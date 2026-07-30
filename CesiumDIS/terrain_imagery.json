@@ -1,0 +1,21 @@
+{
+	"Terrain":
+	{
+		"Name": "",
+		"Source": 0,
+		"IonAssetID": "0",
+		"IonAccessToken": "",
+		"Url": "file:///D:/mapresource/Terrain/G50_G51_F50_F51/layer.json",
+		"bEnabled": true
+	},
+	"Imagery":
+	{
+		"Name": "",
+		"Source": 0,
+		"IonAssetID": "0",
+		"IonAccessToken": "",
+		"Url": "file:///D:/map-server/Map/taiwan/tilemapresource.xml",
+		"bEnabled": true
+	},
+	"GlobalIonAccessToken": ""
+}

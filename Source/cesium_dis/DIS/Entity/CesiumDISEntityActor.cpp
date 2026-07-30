@@ -777,6 +777,24 @@ void ACesiumDISEntityActor::StopAllCameraSlots()
 	}
 }
 
+ECesiumDISAircraftCameraSlotStatus ACesiumDISEntityActor::GetCameraSlotStatus(int32 SlotIndex) const
+{
+	if (SlotIndex >= 0 && SlotIndex < AircraftCameraSlots.Num())
+	{
+		return AircraftCameraSlots[SlotIndex].Status;
+	}
+	return ECesiumDISAircraftCameraSlotStatus::Inactive;
+}
+
+FString ACesiumDISEntityActor::GetCameraSlotLastError(int32 SlotIndex) const
+{
+	if (SlotIndex >= 0 && SlotIndex < AircraftCameraSlots.Num())
+	{
+		return AircraftCameraSlots[SlotIndex].LastError;
+	}
+	return FString();
+}
+
 void ACesiumDISEntityActor::DestroyCameraSlots()
 {
 	StopAllCameraSlots();

@@ -93,3 +93,17 @@ FString FCesiumDISAircraftCameraGlobalSettings::MakeSignallingServerURL() const
 {
 	return FString::Printf(TEXT("ws://%s:%d"), *SignallingAddress, SignallingPort);
 }
+
+FString MakeAircraftCameraTabLabel(const FCesiumDISAircraftCameraSlotDefinition& Slot, int32 Index)
+{
+	if (!Slot.DisplayName.IsEmpty())
+	{
+		return Slot.DisplayName;
+	}
+	return FString::Printf(TEXT("相机 %d"), Index + 1);
+}
+
+bool ShouldShowAircraftCameraWindow(bool bIsAircraft, bool bCameraViewEnabled)
+{
+	return bIsAircraft && bCameraViewEnabled;
+}

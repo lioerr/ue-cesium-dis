@@ -152,6 +152,10 @@ public:
 	int32 GetActiveCameraTabIndex() const { return ActiveCameraTabIndex; }
 	int32 GetCameraSlotCount() const { return AircraftCameraSlots.Num(); }
 	UTextureRenderTarget2D* GetCameraSlotRenderTarget(int32 SlotIndex) const;
+	ECesiumDISAircraftCameraSlotStatus GetCameraSlotStatus(int32 SlotIndex) const;
+	FString GetCameraSlotLastError(int32 SlotIndex) const;
+	TArray<FCesiumDISAircraftCameraSlotRuntime>& GetCameraSlotsMutable() { return AircraftCameraSlots; }
+	const TArray<FCesiumDISAircraftCameraSlotRuntime>& GetCameraSlots() const { return AircraftCameraSlots; }
 	void RebuildCameraSlots(const FCesiumDISAircraftCameraGlobalSettings& Settings);
 	void StopAllCameraSlots();
 	void DestroyCameraSlots();

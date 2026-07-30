@@ -89,3 +89,6 @@ struct CESIUM_DIS_API FCesiumDISAircraftCameraDemand
 	void SetStreamSubscriberCount(int32 Count) { StreamSubscriberCount = FMath::Max(0, Count); }
 	bool IsActive() const { return bPreviewRequested || StreamSubscriberCount > 0; }
 };
+
+CESIUM_DIS_API FString MakeAircraftCameraTabLabel(const FCesiumDISAircraftCameraSlotDefinition& Slot, int32 Index);
+CESIUM_DIS_API bool ShouldShowAircraftCameraWindow(bool bIsAircraft, bool bCameraViewEnabled);

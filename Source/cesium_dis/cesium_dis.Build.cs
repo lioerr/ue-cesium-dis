@@ -8,7 +8,7 @@ public class cesium_dis : ModuleRules
 	public cesium_dis(ReadOnlyTargetRules Target) : base(Target)
 	{
 		PCHUsage = PCHUsageMode.UseExplicitOrSharedPCHs;
-	
+
 		PublicDependencyModuleNames.AddRange(new string[]
 		{
 			"Core",
@@ -32,7 +32,8 @@ public class cesium_dis : ModuleRules
 			"HTTPServer",
 			"ImageWrapper",
 			"RenderCore",
-			"Niagara"
+			"Niagara",
+			"XmlParser"
 		});
 
 		PrivateDependencyModuleNames.AddRange(new string[]
@@ -51,10 +52,11 @@ public class cesium_dis : ModuleRules
 		PublicIncludePaths.Add(Path.Combine(ModuleDirectory, "DIS", "Utils"));
 		PublicIncludePaths.Add(Path.Combine(ModuleDirectory, "DIS", "AircraftCamera"));
 		PublicIncludePaths.Add(Path.Combine(ModuleDirectory, "DIS", "Capture"));
+		PublicIncludePaths.Add(Path.Combine(ModuleDirectory, "DIS", "Maps"));
 
 		// Uncomment if you are using Slate UI
 		// PrivateDependencyModuleNames.AddRange(new string[] { "Slate", "SlateCore" });
-		
+
 		// Uncomment if you are using online features
 		// PrivateDependencyModuleNames.Add("OnlineSubsystem");
 

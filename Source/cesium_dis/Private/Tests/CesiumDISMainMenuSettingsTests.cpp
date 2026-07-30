@@ -73,4 +73,29 @@ bool FCesiumDISMainMenuSettingsSanitizeTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FCesiumDISMainMenuSettingsSlotOpsTest,
+	"cesium_dis.DIS.MainMenu.SlotOperations",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FCesiumDISMainMenuSettingsSlotOpsTest::RunTest(const FString& Parameters)
+{
+	FCesiumDISMainMenuSettings Settings;
+	Settings.AircraftCamera.CameraSlots = {
+		FCesiumDISAircraftCameraSlotDefinition(),
+		FCesiumDISAircraftCameraSlotDefinition()
+	};
+	Settings.AircraftCamera.Sanitize();
+	const FGuid FirstId = Settings.AircraftCamera.CameraSlots[0].SlotId;
+	Settings.MoveAircraftCameraSlot(0, 1);
+	TestEqual(TEXT("Moved slot retains ID"), Settings.AircraftCamera.CameraSlots[1].SlotId, FirstId);
+	Settings.RemoveAircraftCameraSlot(1);
+	TestEqual(TEXT("Remove reduces count"), Settings.AircraftCamera.CameraSlots.Num(), 1);
+	Settings.AddAircraftCameraSlot();
+	TestEqual(TEXT("Add increases count"), Settings.AircraftCamera.CameraSlots.Num(), 2);
+	TestTrue(TEXT("New slot has valid ID"), Settings.AircraftCamera.CameraSlots[1].SlotId.IsValid());
+
+	return true;
+}
+
 #endif

@@ -37,7 +37,7 @@ public:
 	// 设置警告文本
 	void SetWarningText(const FString& InWarning);
 	// 获取当前设置
-	FCesiumDISMainMenuSettings GetSettings() const { return Settings; }
+	FCesiumDISMainMenuSettings GetSettings() const { return PendingSettings; }
 
 private:
 	// 构建分类标签栏
@@ -48,8 +48,8 @@ private:
 	TSharedRef<SWidget> BuildCameraList();
 	// 构建可视化设置列表
 	TSharedRef<SWidget> BuildVisualList();
-	// 构建机载相机设置列表
-	TSharedRef<SWidget> BuildAircraftCameraList();
+	// 构建机载相机槽位列表
+	TSharedRef<SWidget> BuildAircraftCameraSlotList();
 	// 构建设置行（标签 + 右侧控件）
 	TSharedRef<SWidget> BuildSettingsRow(const FText& Label, TSharedRef<SWidget> Right);
 	// 构建可编辑文本值控件
@@ -71,8 +71,8 @@ private:
 	// 获取警告文本的可见性
 	EVisibility GetWarningVisibility() const;
 
-	// 当前主菜单设置数据
-	FCesiumDISMainMenuSettings Settings;
+	// 待确认的设置数据（编辑中的值直接写回此处）
+	FCesiumDISMainMenuSettings PendingSettings;
 	// 是否已进入仿真
 	bool bHasEnteredSimulation = false;
 	// 当前激活的分类标签
@@ -82,6 +82,11 @@ private:
 	// 警告文本
 	FString WarningText;
 
+	// 机载相机槽位列表容器（用于动态重建）
+	TSharedPtr<SVerticalBox> AircraftCameraListContainer;
+	// 重建机载相机槽位列表 UI
+	void RebuildAircraftCameraSlotList();
+
 	// 以下为各设置项的可编辑文本控件指针
 	TSharedPtr<SEditableText> ListenAddressEdit;             // 监听地址
 	TSharedPtr<SEditableText> UDPPortEdit;                   // UDP 端口
@@ -90,17 +95,6 @@ private:
 	TSharedPtr<SEditableText> OrbitEdit;                     // 环绕灵敏度
 	TSharedPtr<SEditableText> ZoomEdit;                      // 缩放灵敏度
 	TSharedPtr<SEditableText> IconDistanceEdit;              // 图标距离阈值
-	TSharedPtr<SEditableText> AircraftLocationXEdit;         // 机载相机相对位置 X
-	TSharedPtr<SEditableText> AircraftLocationYEdit;         // 机载相机相对位置 Y
-	TSharedPtr<SEditableText> AircraftLocationZEdit;         // 机载相机相对位置 Z
-	TSharedPtr<SEditableText> AircraftPitchEdit;             // 机载相机俯仰角
-	TSharedPtr<SEditableText> AircraftYawEdit;               // 机载相机偏航角
-	TSharedPtr<SEditableText> AircraftRollEdit;              // 机载相机横滚角
-	TSharedPtr<SEditableText> AircraftWidthEdit;             // 画面宽度
-	TSharedPtr<SEditableText> AircraftHeightEdit;            // 画面高度
-	TSharedPtr<SEditableText> AircraftFrameRateEdit;         // 帧率
-	TSharedPtr<SEditableText> AircraftFovEdit;               // 水平视场角
-	TSharedPtr<SEditableText> AircraftBitrateEdit;           // 码率
 	TSharedPtr<SEditableText> AircraftMaxActiveEdit;         // 最大启用相机数
 	TSharedPtr<SEditableText> AircraftMaxSubscribersEdit;    // 最大流订阅数
 	TSharedPtr<SEditableText> AircraftSignallingAddressEdit; // 信令地址

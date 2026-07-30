@@ -87,6 +87,10 @@ struct FCesiumDISMainMenuSettings
 	ECesiumDISMovementMode MovementMode = ECesiumDISMovementMode::DeadReckoningSmoothed; // 实体运动模式，默认为航位推算平滑
 	FCesiumDISAircraftCameraGlobalSettings AircraftCamera; // 飞机跟随相机的设置
 
+	void AddAircraftCameraSlot();
+	bool RemoveAircraftCameraSlot(int32 Index);
+	bool MoveAircraftCameraSlot(int32 FromIndex, int32 ToIndex);
+
 	/**
 	 * 获取运动模式的显示文本
 	 * @param Mode - 运动模式枚举值

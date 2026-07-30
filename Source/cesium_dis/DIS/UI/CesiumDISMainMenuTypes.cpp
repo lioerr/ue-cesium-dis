@@ -190,3 +190,33 @@ void FCesiumDISTerrainImageryConfig::Sanitize()
 	// 确保影像 Ion 资产 ID 不为负数
 	Imagery.IonAssetID = FMath::Max(Imagery.IonAssetID, 0);
 }
+
+void FCesiumDISMainMenuSettings::AddAircraftCameraSlot()
+{
+	FCesiumDISAircraftCameraSlotDefinition NewSlot;
+	NewSlot.SlotId = FGuid::NewGuid();
+	NewSlot.DisplayName = FString::Printf(TEXT("相机 %d"), AircraftCamera.CameraSlots.Num() + 1);
+	AircraftCamera.CameraSlots.Add(MoveTemp(NewSlot));
+}
+
+bool FCesiumDISMainMenuSettings::RemoveAircraftCameraSlot(int32 Index)
+{
+	if (!AircraftCamera.CameraSlots.IsValidIndex(Index))
+	{
+		return false;
+	}
+	AircraftCamera.CameraSlots.RemoveAt(Index);
+	return true;
+}
+
+bool FCesiumDISMainMenuSettings::MoveAircraftCameraSlot(int32 FromIndex, int32 ToIndex)
+{
+	if (FromIndex == ToIndex
+		|| !AircraftCamera.CameraSlots.IsValidIndex(FromIndex)
+		|| !AircraftCamera.CameraSlots.IsValidIndex(ToIndex))
+	{
+		return false;
+	}
+	Swap(AircraftCamera.CameraSlots[FromIndex], AircraftCamera.CameraSlots[ToIndex]);
+	return true;
+}

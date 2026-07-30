@@ -27,6 +27,20 @@ struct FHttpServerRequest;
 // 前置声明：HTTP 服务器响应结构体
 struct FHttpServerResponse;
 
+/** 相机就绪状态提供者接口（由相机模式协调器实现） */
+class CESIUM_DIS_API ICesiumDISCaptureReadinessProvider
+{
+public:
+	virtual ~ICesiumDISCaptureReadinessProvider() = default;
+	virtual bool IsCaptureReady() const = 0;
+	virtual FString GetMode() const = 0;
+	virtual FString GetMapId() const = 0;
+	virtual FString GetMapName() const = 0;
+	virtual FString GetStage() const = 0;
+	virtual float GetProgress() const = 0;
+	virtual FString GetMessage() const = 0;
+};
+
 /**
  * Cesium DIS 截图 HTTP 子系统
  * 继承自 UGameInstanceSubsystem，提供 HTTP 接口接收截图请求
@@ -65,6 +79,16 @@ public:
 	 */
 	static TUniquePtr<FHttpServerResponse> MakeCaptureResponse(const FCesiumDISCaptureResult& Result);
 
+	/** 设置就绪提供者（相机模式启动时调用） */
+	void SetReadinessProvider(TSharedPtr<ICesiumDISCaptureReadinessProvider> Provider) { ReadinessProvider = Provider; }
+	/** 清除就绪提供者 */
+	void ClearReadinessProvider() { ReadinessProvider = nullptr; }
+
+	/** 构建 /camera/status JSON 响应 */
+	static TUniquePtr<FHttpServerResponse> MakeCameraStatusResponse(const ICesiumDISCaptureReadinessProvider& Provider);
+	/** 构建预热中 503 响应 */
+	static TUniquePtr<FHttpServerResponse> MakeWarmingUpResponse(const ICesiumDISCaptureReadinessProvider& Provider);
+
 private:
 	/**
 	 * 待处理的截图请求结构体
@@ -99,6 +123,8 @@ private:
 
 	// 处理截图 HTTP 请求
 	bool HandleCaptureRequest(const FHttpServerRequest& Request, const FHttpResultCallback& OnComplete);
+	// 处理 /camera/status 请求
+	bool HandleCameraStatusRequest(const FHttpServerRequest& Request, const FHttpResultCallback& OnComplete);
 	// 开始延迟截图（等待 Settle 时间）
 	void BeginDeferredCapture(const FCesiumDISCaptureRequest& Request, UWorld* World, float SettleSeconds, const FHttpResultCallback& OnComplete);
 
@@ -113,10 +139,15 @@ private:
 	UPROPERTY(Transient)
 	TObjectPtr<UCesiumDISCaptureService> Service = nullptr;
 
+	// 相机就绪状态提供者（相机模式启动时设置）
+	TSharedPtr<ICesiumDISCaptureReadinessProvider> ReadinessProvider;
+
 	// HTTP 路由器
 	TSharedPtr<IHttpRouter> HttpRouter;
 	// HTTP 路由句柄
 	FHttpRouteHandle RouteHandle;
+	// /camera/status 路由句柄
+	FHttpRouteHandle StatusRouteHandle;
 	// 监听端口
 	int32 ListeningPort = 0;
 	// 是否正在监听

@@ -227,12 +227,17 @@ void UCesiumDISCaptureHttpSubsystem::TryStartHttp(UWorld* World)
 	// 如果已在监听但端口不同，先停止
 	if (bListening)
 	{
-		if (HttpRouter.IsValid() && RouteHandle.IsValid())
-		{
-			HttpRouter->UnbindRoute(RouteHandle);
-		}
-		RouteHandle.Reset();
-		HttpRouter.Reset();
+if (HttpRouter.IsValid() && RouteHandle.IsValid())
+{
+HttpRouter->UnbindRoute(RouteHandle);
+}
+RouteHandle.Reset();
+if (HttpRouter.IsValid() && StatusRouteHandle.IsValid())
+{
+HttpRouter->UnbindRoute(StatusRouteHandle);
+}
+StatusRouteHandle.Reset();
+HttpRouter.Reset();
 		bListening = false;
 		ListeningPort = 0;
 	}
@@ -252,9 +257,15 @@ void UCesiumDISCaptureHttpSubsystem::TryStartHttp(UWorld* World)
 	RouteHandle = HttpRouter->BindRoute(
 		FHttpPath(TEXT("/capture")),                           // 路由路径
 		EHttpServerRequestVerbs::VERB_POST,                     // POST 方法
-		FHttpRequestHandler::CreateUObject(this, &UCesiumDISCaptureHttpSubsystem::HandleCaptureRequest));  // 处理器
+FHttpRequestHandler::CreateUObject(this, &UCesiumDISCaptureHttpSubsystem::HandleCaptureRequest));  // 处理器
 
-	if (!RouteHandle.IsValid())
+// 绑定 GET /camera/status 路由
+StatusRouteHandle = HttpRouter->BindRoute(
+FHttpPath(TEXT("/camera/status")),                       // 路由路径
+EHttpServerRequestVerbs::VERB_GET,                       // GET 方法
+FHttpRequestHandler::CreateUObject(this, &UCesiumDISCaptureHttpSubsystem::HandleCameraStatusRequest));  // 处理器
+
+if (!RouteHandle.IsValid())
 	{
 		UE_LOG(LogCesiumDISCaptureHttp, Error, TEXT("Failed to bind POST /capture on port %d"), Port);
 		HttpRouter.Reset();
@@ -283,12 +294,17 @@ void UCesiumDISCaptureHttpSubsystem::StopHttp(bool bPermanent)
 	}
 
 	// 解绑路由
-	if (HttpRouter.IsValid() && RouteHandle.IsValid())
-	{
-		HttpRouter->UnbindRoute(RouteHandle);
-	}
-	RouteHandle.Reset();
-	HttpRouter.Reset();
+if (HttpRouter.IsValid() && RouteHandle.IsValid())
+{
+HttpRouter->UnbindRoute(RouteHandle);
+}
+RouteHandle.Reset();
+if (HttpRouter.IsValid() && StatusRouteHandle.IsValid())
+{
+HttpRouter->UnbindRoute(StatusRouteHandle);
+}
+StatusRouteHandle.Reset();
+HttpRouter.Reset();
 	ListeningPort = 0;
 	bListening = false;
 
@@ -463,6 +479,13 @@ bool UCesiumDISCaptureHttpSubsystem::HandleCaptureRequest(
 		return true;
 	}
 
+	// 相机模式就绪检查：如果提供了就绪提供者且尚未就绪，返回 503
+	if (ReadinessProvider.IsValid() && !ReadinessProvider->IsCaptureReady())
+	{
+		OnComplete(MakeWarmingUpResponse(*ReadinessProvider));
+		return true;
+	}
+
 	// 检查本机回环限制
 	const UCesiumDISSettings* Settings = GetDefault<UCesiumDISSettings>();
 	if (Settings && Settings->CaptureHttp.bBindLocalhostOnly && !IsLoopbackPeer(Request))
@@ -629,4 +652,83 @@ void UCesiumDISCaptureHttpSubsystem::CancelPendingCapture(int32 HttpStatus, cons
 	{
 		Cancelled->OnComplete(MakeJsonError(HttpStatus, Message));
 	}
+}
+
+// 处理 /camera/status 请求
+bool UCesiumDISCaptureHttpSubsystem::HandleCameraStatusRequest(
+	const FHttpServerRequest& Request,
+	const FHttpResultCallback& OnComplete)
+{
+	// 检查本机回环限制
+	const UCesiumDISSettings* Settings = GetDefault<UCesiumDISSettings>();
+	if (Settings && Settings->CaptureHttp.bBindLocalhostOnly && !IsLoopbackPeer(Request))
+	{
+		OnComplete(MakeJsonError(403, TEXT("localhost only")));
+		return true;
+	}
+
+	// 如果没有就绪提供者，返回默认游戏模式状态
+	if (!ReadinessProvider.IsValid())
+	{
+		const FString Body = TEXT("{\"mode\":\"game\",\"ready\":true}");
+		OnComplete(FHttpServerResponse::Create(Body, TEXT("application/json")));
+		return true;
+	}
+
+	OnComplete(MakeCameraStatusResponse(*ReadinessProvider));
+	return true;
+}
+
+// 构建 /camera/status JSON 响应
+TUniquePtr<FHttpServerResponse> UCesiumDISCaptureHttpSubsystem::MakeCameraStatusResponse(
+	const ICesiumDISCaptureReadinessProvider& Provider)
+{
+	using namespace CesiumDISCaptureHttpPrivate;
+
+	const FString Mode = EscapeJsonString(Provider.GetMode());
+	const FString MapId = EscapeJsonString(Provider.GetMapId());
+	const FString MapName = EscapeJsonString(Provider.GetMapName());
+	const FString Stage = EscapeJsonString(Provider.GetStage());
+	const FString Message = EscapeJsonString(Provider.GetMessage());
+
+	const FString Body = FString::Printf(TEXT(
+		"{"
+		"\"mode\":\"%s\","
+		"\"map_id\":\"%s\","
+		"\"map_name\":\"%s\","
+		"\"stage\":\"%s\","
+		"\"progress\":%.4f,"
+		"\"ready\":%s,"
+		"\"message\":\"%s\""
+		"}"),
+		*Mode, *MapId, *MapName, *Stage,
+		Provider.GetProgress(),
+		Provider.IsCaptureReady() ? TEXT("true") : TEXT("false"),
+		*Message);
+
+	auto Response = FHttpServerResponse::Create(Body, TEXT("application/json"));
+	Response->Code = EHttpServerResponseCodes::Ok;
+	return Response;
+}
+
+// 构建预热中 503 响应
+TUniquePtr<FHttpServerResponse> UCesiumDISCaptureHttpSubsystem::MakeWarmingUpResponse(
+	const ICesiumDISCaptureReadinessProvider& Provider)
+{
+	using namespace CesiumDISCaptureHttpPrivate;
+
+	const FString Stage = EscapeJsonString(Provider.GetStage());
+
+	const FString Body = FString::Printf(TEXT(
+		"{"
+		"\"status\":\"warming_up\","
+		"\"progress\":%.4f,"
+		"\"stage\":\"%s\""
+		"}"),
+		Provider.GetProgress(),
+		*Stage);
+
+	auto Response = FHttpServerResponse::Create(Body, TEXT("application/json"));
+	Response->Code = EHttpServerResponseCodes::ServiceUnavailable;
+	return Response;
 }

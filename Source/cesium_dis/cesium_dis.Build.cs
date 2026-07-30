@@ -35,7 +35,12 @@ public class cesium_dis : ModuleRules
 			"Niagara"
 		});
 
-		PrivateDependencyModuleNames.AddRange(new string[] { "PixelStreaming" });
+		PrivateDependencyModuleNames.AddRange(new string[]
+		{
+			"PixelStreaming",
+			"PixelCapture",
+			"RHI"
+		});
 
 		PublicIncludePaths.Add(ModuleDirectory);
 		PublicIncludePaths.Add(Path.Combine(ModuleDirectory, "DIS", "Core"));

@@ -2,7 +2,9 @@
 #include "CesiumDISDemoManager.h"
 
 // 包含飞机相机服务头文件，用于飞机相机预览功能
+#include "DIS/AircraftCamera/CesiumDISAircraftCameraComponent.h"
 #include "DIS/AircraftCamera/CesiumDISAircraftCameraService.h"
+#include "DIS/AircraftCamera/CesiumDISAircraftCameraTypes.h"
 // 包含相机控制组件头文件，用于环绕、缩放等相机操作
 #include "CesiumDISCameraRigComponent.h"
 // 包含相机类型定义头文件，包含视角模式枚举等
@@ -467,8 +469,11 @@ void ACesiumDISDemoManager::EndPlay(const EEndPlayReason::Type EndPlayReason)
 	StopListening();
 	// 清除所有实体
 	ClearEntities();
-	// 清除飞机相机预览
-	ClearAircraftCameraPreview();
+	// 清除飞机相机选中实体
+	if (AircraftCameraService)
+	{
+		AircraftCameraService->ClearSelectedEntity();
+	}
 	// 如果飞机相机服务存在，释放所有资源
 	if (AircraftCameraService)
 	{
@@ -957,6 +962,11 @@ void ACesiumDISDemoManager::UnregisterEntity(FEntityID ID)
 	}
 	// 从映射表中移除
 	EntityActors.Remove(ID);
+	// 清除飞机相机选中实体（如果注销的是当前选中的实体）
+	if (bHasSelectedEntity && ID == SelectedEntityID && AircraftCameraService)
+	{
+		AircraftCameraService->ClearSelectedEntity();
+	}
 	// 如果注销的是当前选中的实体
 	if (bHasSelectedEntity && ID == SelectedEntityID)
 	{
@@ -1126,7 +1136,7 @@ void ACesiumDISDemoManager::HandleMainMenuConfirm(const FCesiumDISMainMenuSettin
 	// 应用飞机相机全局默认值到所有实体
 	if (AircraftCameraService)
 	{
-		AircraftCameraService->ApplyGlobalDefaultsToAll();
+		AircraftCameraService->RebuildAllEntitiesFromGlobalSettings();
 	}
 
 	// 应用灵敏度值到所有实体和项目设置
@@ -2085,38 +2095,6 @@ void ACesiumDISDemoManager::RefreshEntityListItems()
 	}
 }
 
-// 清除飞机相机预览
-void ACesiumDISDemoManager::ClearAircraftCameraPreview()
-{
-	// 如果正在预览飞机相机
-	if (bHasPreviewAircraftCamera && AircraftCameraService)
-	{
-		// 取消预览请求
-		AircraftCameraService->SetPreviewRequested(PreviewAircraftEntityID, false);
-	}
-	// 重置预览状态
-	bHasPreviewAircraftCamera = false;
-	PreviewAircraftEntityID = FEntityID();
-}
-
-// 请求飞机相机预览
-void ACesiumDISDemoManager::RequestAircraftCameraPreview(const FEntityID& EntityID)
-{
-	// 先清除之前的预览
-	ClearAircraftCameraPreview();
-	if (!AircraftCameraService)
-	{
-		return;
-	}
-
-	// 设置预览请求
-	AircraftCameraService->SetPreviewRequested(EntityID, true);
-	// 记录预览实体 ID
-	PreviewAircraftEntityID = EntityID;
-	// 标记正在预览
-	bHasPreviewAircraftCamera = true;
-}
-
 // 显示选中实体详情面板
 void ACesiumDISDemoManager::ShowSelectedEntityPanel()
 {
@@ -2135,35 +2113,29 @@ void ACesiumDISDemoManager::ShowSelectedEntityPanel()
 	TWeakObjectPtr<ACesiumDISDemoManager> WeakThis(this);
 	TWeakObjectPtr<UCesiumDISAircraftCameraService> WeakCameraService(AircraftCameraService);
 
-	// 判断是否为飞机实体（需要显示相机预览）
+	// 判断是否为飞机实体（需要显示相机区段）
 	bool bShowAircraftCamera = false;
 	FEntityID PanelEntityId = SelectedEntityID;
 	if (bHasSelectedEntity)
 	{
 		if (ACesiumDISEntityActor* EntityActor = EntityActors.FindRef(SelectedEntityID))
 		{
-			// 检查 PDU 是否为飞机类型
 			bShowAircraftCamera = UCesiumDISAircraftCameraService::IsAircraftPdu(
 				EntityActor->GetMostRecentEntityStatePdu());
 		}
 	}
 
-	// 如果是飞机实体，请求相机预览
-	if (bShowAircraftCamera)
+	// 通知服务当前选中实体
+	if (AircraftCameraService)
 	{
-		RequestAircraftCameraPreview(PanelEntityId);
-	}
-	else
-	{
-		ClearAircraftCameraPreview();
-	}
-
-	// 创建飞机预览画刷（如果需要）
-	TSharedPtr<FSlateBrush> AircraftPreviewBrush;
-	if (bShowAircraftCamera)
-	{
-		AircraftPreviewBrush = MakeShared<FSlateBrush>();
-		AircraftPreviewBrush->DrawAs = ESlateBrushDrawType::Image;  // 图像绘制模式
+		if (bHasSelectedEntity)
+		{
+			AircraftCameraService->SetSelectedEntity(PanelEntityId);
+		}
+		else
+		{
+			AircraftCameraService->ClearSelectedEntity();
+		}
 	}
 
 	// 构建详情面板的垂直盒子容器
@@ -2229,153 +2201,14 @@ void ACesiumDISDemoManager::ShowSelectedEntityPanel()
 			]
 		];
 
-	// 如果是飞机实体，添加相机预览区域
+	// 如果是飞机实体，添加相机区段
 	if (bShowAircraftCamera)
 	{
 		DetailsBox->AddSlot()
 		.AutoHeight()
 		.Padding(0.0f, 0.0f, 0.0f, 8.0f)
 		[
-			SNew(SVerticalBox)
-			// 相机启用复选框
-			+ SVerticalBox::Slot().AutoHeight().Padding(0.0f, 0.0f, 0.0f, 4.0f)
-			[
-				SNew(SCheckBox)
-				// 复选框状态：根据相机是否已启用
-				.IsChecked_Lambda([WeakCameraService, PanelEntityId]()
-				{
-					return WeakCameraService.IsValid() && WeakCameraService->IsCameraEnabled(PanelEntityId)
-						? ECheckBoxState::Checked
-						: ECheckBoxState::Unchecked;
-				})
-				// 复选框状态变化回调
-				.OnCheckStateChanged_Lambda([WeakCameraService, PanelEntityId](ECheckBoxState State)
-				{
-					if (WeakCameraService.IsValid())
-					{
-						WeakCameraService->SetCameraEnabled(PanelEntityId, State == ECheckBoxState::Checked);
-					}
-				})
-				[
-					SNew(STextBlock)
-					.Text(FText::FromString(TEXT("相机视角")))  // 复选框标签
-					.ColorAndOpacity(FLinearColor::White)
-					.Font(FCoreStyle::GetDefaultFontStyle("Mono", 12))
-				]
-			]
-			// 相机配置信息文本
-			+ SVerticalBox::Slot().AutoHeight().Padding(0.0f, 0.0f, 0.0f, 4.0f)
-			[
-				SNew(STextBlock)
-				// 动态显示相机配置信息
-				.Text_Lambda([WeakCameraService, PanelEntityId]()
-				{
-					if (!WeakCameraService.IsValid())
-					{
-						return FText::FromString(TEXT("相机服务不可用"));
-					}
-
-					FCesiumDISAircraftCameraSlotDefinition Config;
-					const FString StreamerId = WeakCameraService->GetStreamerId(PanelEntityId);
-					if (!WeakCameraService->TryGetConfiguration(PanelEntityId, Config))
-					{
-						return FText::FromString(FString::Printf(TEXT("Streamer: %s"), *StreamerId));
-					}
-
-					// 格式化：分辨率 FOV Streamer ID
-					return FText::FromString(FString::Printf(
-						TEXT("%dx%d  FOV %.0f°  Streamer: %s"),
-						Config.Width,               // 宽度
-						Config.Height,              // 高度
-						Config.HorizontalFovDegrees, // 水平视场角
-						*StreamerId));              // 流媒体 ID
-				})
-				.ColorAndOpacity(CesiumDISStyle::DimText)
-				.Font(FCoreStyle::GetDefaultFontStyle("Mono", 10))
-			]
-			// 相机预览画面区域（320x180 像素）
-			+ SVerticalBox::Slot().AutoHeight()
-			[
-				SNew(SBox)
-				.WidthOverride(320.0f)   // 宽度 320
-				.HeightOverride(180.0f)  // 高度 180
-				[
-					SNew(SBorder)
-					.BorderImage(FCoreStyle::Get().GetBrush("WhiteBrush"))
-					.BorderBackgroundColor(FLinearColor(0.05f, 0.08f, 0.06f, 1.0f))  // 深绿色背景
-					.Padding(2.0f)
-					[
-						SNew(SOverlay)
-						// 相机画面图像
-						+ SOverlay::Slot()
-						[
-							SNew(SImage)
-							// 可见性：相机已启用且有渲染目标时可见
-							.Visibility_Lambda([WeakCameraService, PanelEntityId]()
-							{
-								return WeakCameraService.IsValid()
-									&& WeakCameraService->IsCameraEnabled(PanelEntityId)
-									&& WeakCameraService->GetRenderTarget(PanelEntityId) != nullptr
-									? EVisibility::Visible
-									: EVisibility::Collapsed;
-							})
-							// 动态设置图像：从渲染目标获取画面
-							.Image_Lambda([WeakCameraService, PanelEntityId, AircraftPreviewBrush]() -> const FSlateBrush*
-							{
-								if (!WeakCameraService.IsValid() || !AircraftPreviewBrush.IsValid())
-								{
-									return nullptr;
-								}
-
-								UTextureRenderTarget2D* RenderTarget =
-									WeakCameraService->GetRenderTarget(PanelEntityId);
-								if (!RenderTarget)
-								{
-									return nullptr;
-								}
-
-								// 设置渲染目标为画刷资源
-								AircraftPreviewBrush->SetResourceObject(RenderTarget);
-								// 设置图像尺寸
-								AircraftPreviewBrush->ImageSize = FVector2D(
-									static_cast<float>(RenderTarget->SizeX),
-									static_cast<float>(RenderTarget->SizeY));
-								return AircraftPreviewBrush.Get();
-							})
-						]
-						// 占位文本（相机未启用或等待画面时显示）
-						+ SOverlay::Slot()
-						.HAlign(HAlign_Center)
-						.VAlign(VAlign_Center)
-						[
-							SNew(STextBlock)
-							// 可见性：与图像相反
-							.Visibility_Lambda([WeakCameraService, PanelEntityId]()
-							{
-								const bool bHasFrame = WeakCameraService.IsValid()
-									&& WeakCameraService->IsCameraEnabled(PanelEntityId)
-									&& WeakCameraService->GetRenderTarget(PanelEntityId) != nullptr;
-								return bHasFrame ? EVisibility::Collapsed : EVisibility::Visible;
-							})
-							// 动态显示占位文本
-							.Text_Lambda([WeakCameraService, PanelEntityId]()
-							{
-								if (!WeakCameraService.IsValid())
-								{
-									return FText::FromString(TEXT("相机服务不可用"));
-								}
-								if (!WeakCameraService->IsCameraEnabled(PanelEntityId))
-								{
-									return FText::FromString(TEXT("开启相机视角以预览"));
-								}
-								return FText::FromString(TEXT("等待相机画面"));
-							})
-							.ColorAndOpacity(CesiumDISStyle::DimText)
-							.Font(FCoreStyle::GetDefaultFontStyle("Mono", 11))
-						]
-					]
-				]
-			]
+			BuildAircraftCameraSection(PanelEntityId, WeakCameraService)
 		];
 	}
 
@@ -2564,11 +2397,217 @@ void ACesiumDISDemoManager::ShowSelectedEntityPanel()
 	EnableUiInputMode();
 }
 
+// 构建飞机相机 UI 区段（复选框 + Tab 按钮 + 预览画面）
+TSharedRef<SWidget> ACesiumDISDemoManager::BuildAircraftCameraSection(
+	const FEntityID& PanelEntityId,
+	TWeakObjectPtr<UCesiumDISAircraftCameraService> WeakCameraService)
+{
+	const UCesiumDISSettings* Settings = GetDefault<UCesiumDISSettings>();
+	const TArray<FCesiumDISAircraftCameraSlotDefinition>& SlotDefs =
+		Settings ? Settings->AircraftCamera.CameraSlots : TArray<FCesiumDISAircraftCameraSlotDefinition>();
+
+	TSharedPtr<FSlateBrush> PreviewBrush = MakeShared<FSlateBrush>();
+	PreviewBrush->DrawAs = ESlateBrushDrawType::Image;
+
+	// Tab 按钮行
+	TSharedRef<SHorizontalBox> TabBar = SNew(SHorizontalBox);
+	for (int32 i = 0; i < SlotDefs.Num(); ++i)
+	{
+		const FString TabLabel = MakeAircraftCameraTabLabel(SlotDefs[i], i);
+		const int32 TabIndex = i;
+		TabBar->AddSlot()
+		.AutoWidth()
+		.Padding(0.0f, 0.0f, 4.0f, 0.0f)
+		[
+			SNew(SButton)
+			.ButtonColorAndOpacity_Lambda([WeakCameraService, PanelEntityId, TabIndex]()
+			{
+				if (!WeakCameraService.IsValid()) return FLinearColor(0.08f, 0.1f, 0.07f, 0.9f);
+				ACesiumDISEntityActor* E = WeakCameraService->FindEntity(PanelEntityId);
+				const bool bActive = E && E->GetActiveCameraTabIndex() == TabIndex;
+				return bActive
+					? FLinearColor(0.15f, 0.25f, 0.12f, 1.0f)
+					: FLinearColor(0.08f, 0.1f, 0.07f, 0.9f);
+			})
+			.OnClicked_Lambda([WeakCameraService, PanelEntityId, TabIndex]()
+			{
+				if (WeakCameraService.IsValid())
+				{
+					WeakCameraService->SetActiveTabIndex(PanelEntityId, TabIndex);
+				}
+				return FReply::Handled();
+			})
+			[
+				SNew(STextBlock)
+				.Text(FText::FromString(TabLabel))
+				.ColorAndOpacity_Lambda([WeakCameraService, PanelEntityId, TabIndex]()
+				{
+					if (!WeakCameraService.IsValid()) return FSlateColor(CesiumDISStyle::DimText);
+					ACesiumDISEntityActor* E = WeakCameraService->FindEntity(PanelEntityId);
+					const bool bActive = E && E->GetActiveCameraTabIndex() == TabIndex;
+					return bActive
+						? FSlateColor(CesiumDISStyle::TacticalGreen)
+						: FSlateColor(CesiumDISStyle::DimText);
+				})
+				.Font_Lambda([WeakCameraService, PanelEntityId, TabIndex]()
+				{
+					if (!WeakCameraService.IsValid()) return FCoreStyle::GetDefaultFontStyle("Mono", 11);
+					ACesiumDISEntityActor* E = WeakCameraService->FindEntity(PanelEntityId);
+					const bool bActive = E && E->GetActiveCameraTabIndex() == TabIndex;
+					return bActive
+						? FCoreStyle::GetDefaultFontStyle("Bold", 11)
+						: FCoreStyle::GetDefaultFontStyle("Mono", 11);
+				})
+			]
+		];
+	}
+
+	return SNew(SVerticalBox)
+		// 相机视角复选框
+		+ SVerticalBox::Slot().AutoHeight().Padding(0.0f, 0.0f, 0.0f, 4.0f)
+		[
+			SNew(SCheckBox)
+			.IsChecked_Lambda([WeakCameraService, PanelEntityId]()
+			{
+				if (!WeakCameraService.IsValid()) return ECheckBoxState::Unchecked;
+				ACesiumDISEntityActor* E = WeakCameraService->FindEntity(PanelEntityId);
+				return (E && E->IsCameraViewEnabled())
+					? ECheckBoxState::Checked
+					: ECheckBoxState::Unchecked;
+			})
+			.OnCheckStateChanged_Lambda([WeakCameraService, PanelEntityId](ECheckBoxState State)
+			{
+				if (WeakCameraService.IsValid())
+				{
+					WeakCameraService->SetCameraViewEnabled(PanelEntityId, State == ECheckBoxState::Checked);
+				}
+			})
+			[
+				SNew(STextBlock)
+				.Text(FText::FromString(TEXT("相机视角")))
+				.ColorAndOpacity(FLinearColor::White)
+				.Font(FCoreStyle::GetDefaultFontStyle("Mono", 12))
+			]
+		]
+		// 相机窗口容器（仅在飞机且已启用时可见）
+		+ SVerticalBox::Slot().AutoHeight()
+		[
+			SNew(SVerticalBox)
+			.Visibility_Lambda([WeakCameraService, PanelEntityId]()
+			{
+				if (!WeakCameraService.IsValid()) return EVisibility::Collapsed;
+				ACesiumDISEntityActor* E = WeakCameraService->FindEntity(PanelEntityId);
+				return ShouldShowAircraftCameraWindow(true, E && E->IsCameraViewEnabled())
+					? EVisibility::Visible
+					: EVisibility::Collapsed;
+			})
+			// Tab 按钮行
+			+ SVerticalBox::Slot().AutoHeight().Padding(0.0f, 0.0f, 0.0f, 4.0f)
+			[
+				TabBar
+			]
+			// 预览画面区域
+			+ SVerticalBox::Slot().AutoHeight()
+			[
+				SNew(SBox)
+				.WidthOverride(320.0f)
+				.HeightOverride(180.0f)
+				[
+					SNew(SBorder)
+					.BorderImage(FCoreStyle::Get().GetBrush("WhiteBrush"))
+					.BorderBackgroundColor(FLinearColor(0.05f, 0.08f, 0.06f, 1.0f))
+					.Padding(2.0f)
+					[
+						SNew(SOverlay)
+						+ SOverlay::Slot()
+						[
+							SNew(SImage)
+							.Visibility_Lambda([WeakCameraService, PanelEntityId]()
+							{
+								if (!WeakCameraService.IsValid()) return EVisibility::Collapsed;
+								ACesiumDISEntityActor* E = WeakCameraService->FindEntity(PanelEntityId);
+								if (!E) return EVisibility::Collapsed;
+								const int32 Tab = E->GetActiveCameraTabIndex();
+								return WeakCameraService->GetRenderTarget(PanelEntityId, Tab) != nullptr
+									? EVisibility::Visible
+									: EVisibility::Collapsed;
+							})
+							.Image_Lambda([WeakCameraService, PanelEntityId, PreviewBrush]() -> const FSlateBrush*
+							{
+								if (!WeakCameraService.IsValid() || !PreviewBrush.IsValid())
+								{
+									return nullptr;
+								}
+								ACesiumDISEntityActor* E = WeakCameraService->FindEntity(PanelEntityId);
+								if (!E) return nullptr;
+								const int32 Tab = E->GetActiveCameraTabIndex();
+								UTextureRenderTarget2D* RT = WeakCameraService->GetRenderTarget(PanelEntityId, Tab);
+								if (!RT) return nullptr;
+								PreviewBrush->SetResourceObject(RT);
+								PreviewBrush->ImageSize = FVector2D(
+									static_cast<float>(RT->SizeX),
+									static_cast<float>(RT->SizeY));
+								return PreviewBrush.Get();
+							})
+						]
+						+ SOverlay::Slot()
+						.HAlign(HAlign_Center)
+						.VAlign(VAlign_Center)
+						[
+							SNew(STextBlock)
+							.Visibility_Lambda([WeakCameraService, PanelEntityId]()
+							{
+								if (!WeakCameraService.IsValid()) return EVisibility::Visible;
+								ACesiumDISEntityActor* E = WeakCameraService->FindEntity(PanelEntityId);
+								if (!E) return EVisibility::Visible;
+								const int32 Tab = E->GetActiveCameraTabIndex();
+								return WeakCameraService->GetRenderTarget(PanelEntityId, Tab) != nullptr
+									? EVisibility::Collapsed
+									: EVisibility::Visible;
+							})
+							.Text_Lambda([WeakCameraService, PanelEntityId]()
+							{
+								if (!WeakCameraService.IsValid())
+								{
+									return FText::FromString(TEXT("相机服务不可用"));
+								}
+								ACesiumDISEntityActor* E = WeakCameraService->FindEntity(PanelEntityId);
+								if (!E) return FText::FromString(TEXT("实体不可用"));
+								const int32 Tab = E->GetActiveCameraTabIndex();
+								const ECesiumDISAircraftCameraSlotStatus Status =
+									WeakCameraService->GetSlotStatus(PanelEntityId, Tab);
+								if (Status == ECesiumDISAircraftCameraSlotStatus::SkippedQuota)
+								{
+									return FText::FromString(TEXT("因并发上限未启动"));
+								}
+								if (Status == ECesiumDISAircraftCameraSlotStatus::StartFailed)
+								{
+								FString SlotError = E->GetCameraSlotLastError(Tab);
+								if (!SlotError.IsEmpty())
+								{
+									return FText::FromString(SlotError);
+								}
+									return FText::FromString(TEXT("相机启动失败"));
+								}
+								return FText::FromString(TEXT("等待相机画面"));
+							})
+							.ColorAndOpacity(CesiumDISStyle::DimText)
+							.Font(FCoreStyle::GetDefaultFontStyle("Mono", 11))
+						]
+					]
+				]
+			]
+		];
+}
+
 // 隐藏选中实体详情面板
 void ACesiumDISDemoManager::HideSelectedEntityPanel()
 {
-	// 清除飞机相机预览
-	ClearAircraftCameraPreview();
+	// 清除飞机相机选中实体
+	if (AircraftCameraService)
+	{
+		AircraftCameraService->ClearSelectedEntity();
+	}
 	// 如果面板有效
 	if (SelectedEntityPanelWidget.IsValid() && GetWorld())
 	{

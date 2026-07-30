@@ -292,10 +292,8 @@ private:
 	void ShowSelectedEntityPanel();
 	// 隐藏选中实体详情面板
 	void HideSelectedEntityPanel();
-	// 清除飞机相机预览
-	void ClearAircraftCameraPreview();
-	// 请求飞机相机预览（跟随指定实体）
-	void RequestAircraftCameraPreview(const FEntityID& EntityID);
+	// 构建飞机相机 UI 区段
+	TSharedRef<SWidget> BuildAircraftCameraSection(const FEntityID& PanelEntityId, TWeakObjectPtr<UCesiumDISAircraftCameraService> WeakCameraService);
 
 	/** 关闭 Cesium 瓦片集的物理网格（粗糙 LOD 会阻挡自由飞行） */
 	void DisableTilesetPhysicsMeshes();
@@ -348,10 +346,6 @@ private:
 	FEntityID SelectedEntityID;
 	// 是否有选中的实体
 	bool bHasSelectedEntity = false;
-	// 预览飞机相机的实体 ID
-	FEntityID PreviewAircraftEntityID;
-	// 是否正在预览飞机相机
-	bool bHasPreviewAircraftCamera = false;
 	// 是否已进入仿真模式（用户通过主菜单确认后为 true）
 	bool bHasEnteredSimulation = false;
 };

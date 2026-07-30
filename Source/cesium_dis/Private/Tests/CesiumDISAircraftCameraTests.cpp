@@ -79,6 +79,12 @@ bool FCesiumDISAircraftVideoAvailabilityTest::RunTest(const FString&)
 	TestFalse(
 		TEXT("Null render target cannot stream"),
 		FCesiumDISAircraftVideoStreamer::CanStart(nullptr));
+
+	UTextureRenderTarget2D* UninitializedRenderTarget =
+		NewObject<UTextureRenderTarget2D>(GetTransientPackage());
+	TestFalse(
+		TEXT("Render target without a game-thread resource cannot stream"),
+		FCesiumDISAircraftVideoStreamer::CanStart(UninitializedRenderTarget));
 	return true;
 }
 

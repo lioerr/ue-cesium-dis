@@ -13,8 +13,10 @@
 #include "Modules/ModuleManager.h"
 // 包含 Pixel Streaming 委托头文件，用于监听播放器连接/断开事件
 #include "PixelStreamingDelegates.h"
-// 包含 Pixel Streaming 渲染目标视频输入头文件，将 RenderTarget 包装为视频输入
-#include "PixelStreamingVideoInputRenderTarget.h"
+#include "PixelStreamingVideoInputRHI.h"
+#include "PixelCaptureInputFrameRHI.h"
+#include "RenderingThread.h"
+#include "TextureResource.h"
 
 // Pixel Streaming / Windows 头文件中定义了 OPAQUE 宏（来自 wingdi.h）。
 // 当 Pixel Streaming 和 Cesium Gltf 在同一个 unity 编译单元中一起编译时，
@@ -26,6 +28,67 @@
 
 // 定义静态日志分类，用于在输出日志中标记本文件产生的日志消息
 DEFINE_LOG_CATEGORY_STATIC(LogCesiumDISAircraftVideoStreamer, Log, All);
+
+namespace
+{
+/**
+ * UE 5.7 内置的 FPixelStreamingVideoInputRenderTarget 只检查 Target 指针，
+ * 却会无条件解引用 Target->GetResource()。RenderTarget 在相机关闭、重建或
+ * GC 期间可能暂时没有资源，导致渲染线程访问地址 0x28。
+ */
+class FCesiumDISSafeRenderTargetVideoInput final
+	: public FPixelStreamingVideoInputRHI
+{
+public:
+	static TSharedPtr<FCesiumDISSafeRenderTargetVideoInput> Create(
+		UTextureRenderTarget2D* InTarget)
+	{
+		return MakeShared<FCesiumDISSafeRenderTargetVideoInput>(InTarget);
+	}
+
+	explicit FCesiumDISSafeRenderTargetVideoInput(UTextureRenderTarget2D* InTarget)
+		: Target(InTarget)
+		, DelegateHandle(FCoreDelegates::OnEndFrameRT.AddRaw(
+			this,
+			&FCesiumDISSafeRenderTargetVideoInput::OnEndFrameRenderThread))
+	{
+	}
+
+	virtual ~FCesiumDISSafeRenderTargetVideoInput() override
+	{
+		FCoreDelegates::OnEndFrameRT.Remove(DelegateHandle);
+	}
+
+	virtual FString ToString() override
+	{
+		return TEXT("a safe Render Target");
+	}
+
+private:
+	void OnEndFrameRenderThread()
+	{
+		if (!Target)
+		{
+			return;
+		}
+
+		FTextureResource* Resource = Target->GetResource();
+		if (!Resource)
+		{
+			return;
+		}
+
+		if (FTextureRHIRef Texture = Resource->GetTexture2DRHI())
+		{
+			OnFrame(FPixelCaptureInputFrameRHI(Texture));
+		}
+	}
+
+	// 生命周期由相机组件的 UPROPERTY 保证；Stop() 会在释放资源前刷新渲染命令。
+	UTextureRenderTarget2D* Target = nullptr;
+	FDelegateHandle DelegateHandle;
+};
+}
 
 // ============================ PImpl 实现结构体 ============================
 // 使用 PImpl（Pointer to Implementation）模式，将实现细节隐藏在 .cpp 文件中，
@@ -212,7 +275,7 @@ struct FCesiumDISAircraftVideoStreamer::FImpl
 	// Pixel Streaming 流媒体实例的共享指针
 	TSharedPtr<IPixelStreamingStreamer> Streamer;
 	// 渲染目标视频输入的共享指针，将 RenderTarget 包装为 Pixel Streaming 可用的视频源
-	TSharedPtr<FPixelStreamingVideoInputRenderTarget> VideoInput;
+	TSharedPtr<FPixelStreamingVideoInput> VideoInput;
 	// "新连接"事件委托句柄，用于后续解绑
 	FDelegateHandle NewConnectionHandle;
 	// "连接关闭"事件委托句柄，用于后续解绑
@@ -243,8 +306,9 @@ FCesiumDISAircraftVideoStreamer::~FCesiumDISAircraftVideoStreamer()
 bool FCesiumDISAircraftVideoStreamer::CanStart(
 	UTextureRenderTarget2D* RenderTarget)
 {
-	// 检查渲染目标是否有效（非空且未标记为待销毁）
-	return IsValid(RenderTarget);
+	// Pixel Streaming 会在渲染线程访问 RenderTarget 的 GPU 资源。仅检查 UObject
+	// 有效并不足够：刚创建或已释放资源的 RenderTarget 仍可能导致空 RHI 访问。
+	return IsValid(RenderTarget) && RenderTarget->GetResource() != nullptr;
 }
 
 // 启动视频流推送
@@ -325,8 +389,7 @@ bool FCesiumDISAircraftVideoStreamer::Start(
 	}
 
 	// 从渲染目标创建 Pixel Streaming 视频输入
-	Impl->VideoInput =
-		FPixelStreamingVideoInputRenderTarget::Create(RenderTarget);
+	Impl->VideoInput = FCesiumDISSafeRenderTargetVideoInput::Create(RenderTarget);
 	// 检查视频输入是否创建成功
 	if (!Impl->VideoInput)
 	{
@@ -391,6 +454,14 @@ bool FCesiumDISAircraftVideoStreamer::Start(
 	// 绑定播放器连接/断开事件委托
 	Impl->BindPlayerDelegates();
 	// 启动流媒体推送
+	if (!Impl->Streamer.IsValid())
+	{
+		OutError = TEXT("PixelStreaming streamer became invalid before StartStreaming.");
+		UE_LOG(LogCesiumDISAircraftVideoStreamer, Error,
+			TEXT("%s StreamerId='%s'."), *OutError, *Impl->StreamerId);
+		Stop();
+		return false;
+	}
 	Impl->Streamer->StartStreaming();
 	// 验证流媒体是否真正启动成功
 	if (!Impl->Streamer->IsStreaming())
@@ -445,6 +516,9 @@ void FCesiumDISAircraftVideoStreamer::Stop()
 			IPixelStreamingModule::Get().DeleteStreamer(Impl->Streamer);
 		}
 	}
+
+	// 等待渲染线程执行完已排队的 OnEndFrameRT 回调，再释放其所引用的输入和纹理资源。
+	FlushRenderingCommands();
 
 	// 释放视频输入资源
 	Impl->VideoInput.Reset();

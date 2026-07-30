@@ -80,6 +80,11 @@ default operations. The default map is preselected on first opening the home
 screen but never bypasses mode selection. If no enabled map exists, the home
 screen opens settings instead of showing an unusable selection list.
 
+All user-visible Slate text is Simplified Chinese, including map selection,
+mode commands, settings categories, loading stages, empty states, validation
+errors, and cancellation. HTTP paths and JSON field names remain stable English
+machine contracts; the optional human-readable error message is Chinese.
+
 ## Persistence
 
 Create a versioned `UCesiumDISUserConfigSaveGame`, saved in the standard UE

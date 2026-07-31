@@ -1,10 +1,12 @@
 // 包含对应的头文件
 #include "CesiumDISGameMode.h"
+#include "CesiumDISStartupCoordinator.h"
 
 // 包含 Pawn 基类头文件，用于查找和设置默认 Pawn 类
 #include "GameFramework/Pawn.h"
 // 包含构造函数辅助工具头文件，用于在构造函数中通过路径查找资源
 #include "UObject/ConstructorHelpers.h"
+#include "EngineUtils.h"
 
 // 构造函数：设置游戏模式的默认 Pawn 类
 ACesiumDISGameMode::ACesiumDISGameMode()
@@ -22,4 +24,29 @@ ACesiumDISGameMode::ACesiumDISGameMode()
 		// 将默认 Pawn 类设置为 DynamicPawn，玩家进入游戏时会使用此 Pawn
 		DefaultPawnClass = DynamicPawnFinder.Class;
 	}
+}
+
+void ACesiumDISGameMode::BeginPlay()
+{
+	Super::BeginPlay();
+
+	UWorld* World = GetWorld();
+	if (!World || !RequiresStartupCoordinator(World->GetMapName()))
+	{
+		return;
+	}
+
+	for (TActorIterator<ACesiumDISStartupCoordinator> It(World); It; ++It)
+	{
+		return;
+	}
+
+	World->SpawnActor<ACesiumDISStartupCoordinator>(ACesiumDISStartupCoordinator::StaticClass());
+}
+
+bool ACesiumDISGameMode::RequiresStartupCoordinator(const FString& LevelName)
+{
+	return LevelName.Contains(TEXT("MapSelection"))
+		|| LevelName.Contains(TEXT("CameraMode"))
+		|| LevelName.Contains(TEXT("Main"));
 }

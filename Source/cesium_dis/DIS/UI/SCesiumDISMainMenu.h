@@ -1,102 +1,87 @@
-// 头文件保护宏，防止头文件被重复包含
 #pragma once
 
-// 包含虚幻引擎核心最小依赖头文件
 #include "CoreMinimal.h"
-// 包含 Slate 复合控件基类头文件
+#include "DIS/Maps/CesiumDISMapTypes.h"
 #include "Widgets/SCompoundWidget.h"
-// 包含主菜单类型定义头文件（设置结构体等）
 #include "CesiumDISMainMenuTypes.h"
 
-// 前置声明：可编辑文本控件
 class SEditableText;
+class FCesiumDISMapConfigRepository;
 
-// 声明委托：主菜单确认事件，参数为用户设置的配置
 DECLARE_DELEGATE_OneParam(FOnCesiumDISMainMenuConfirm, const FCesiumDISMainMenuSettings&);
 
-/**
- * Cesium DIS 主菜单 Slate 控件
- * 继承自 SCompoundWidget，是全屏战术风格的主菜单 UI
- * 包含网络、相机、可视化、机载相机四个设置分类
- * 用户在此配置 DIS 仿真参数后点击确认进入仿真
- */
 class SCesiumDISMainMenu : public SCompoundWidget
 {
 public:
-	// Slate 宏：开始声明参数
 	SLATE_BEGIN_ARGS(SCesiumDISMainMenu) {}
-		SLATE_ARGUMENT(FCesiumDISMainMenuSettings, InitialSettings)   // 初始设置数据
-		SLATE_ARGUMENT(bool, bHasEnteredSimulation)                    // 是否已进入仿真
-		SLATE_EVENT(FOnCesiumDISMainMenuConfirm, OnConfirm)            // 确认回调事件
+		SLATE_ARGUMENT(FCesiumDISMainMenuSettings, InitialSettings)
+		SLATE_ARGUMENT(bool, bHasEnteredSimulation)
+		SLATE_ARGUMENT(TSharedPtr<FCesiumDISMapConfigRepository>, Repository)
+		SLATE_EVENT(FOnCesiumDISMainMenuConfirm, OnConfirm)
+		SLATE_EVENT(FSimpleDelegate, OnClose)
 	SLATE_END_ARGS()
 
-	// 构建控件
 	void Construct(const FArguments& InArgs);
-	// 设置是否已进入仿真状态
 	void SetHasEnteredSimulation(bool bEntered);
-	// 设置警告文本
 	void SetWarningText(const FString& InWarning);
-	// 获取当前设置
 	FCesiumDISMainMenuSettings GetSettings() const { return PendingSettings; }
+	static bool ShouldShowSimulationAction(bool bHasSimulationHandler);
+
+	bool AddMapProfile(FCesiumDISMapProfile Profile, FString& OutError);
+	bool UpdateMapProfile(const FCesiumDISMapProfile& Profile, FString& OutError);
+	bool RemoveMapProfile(const FGuid& MapId, FString& OutError);
+	bool MoveMapProfile(int32 FromIndex, int32 ToIndex, FString& OutError);
+	bool SetMapEnabled(const FGuid& MapId, bool bEnabled, FString& OutError);
+	bool SetDefaultMapProfile(const FGuid& MapId, FString& OutError);
 
 private:
-	// 构建分类标签栏
 	TSharedRef<SWidget> BuildCategoryBar();
-	// 构建网络设置列表
 	TSharedRef<SWidget> BuildNetworkList();
-	// 构建相机设置列表
 	TSharedRef<SWidget> BuildCameraList();
-	// 构建可视化设置列表
 	TSharedRef<SWidget> BuildVisualList();
-	// 构建机载相机槽位列表
 	TSharedRef<SWidget> BuildAircraftCameraSlotList();
-	// 构建设置行（标签 + 右侧控件）
+	TSharedRef<SWidget> BuildMapsList();
 	TSharedRef<SWidget> BuildSettingsRow(const FText& Label, TSharedRef<SWidget> Right);
-	// 构建可编辑文本值控件
 	TSharedRef<SWidget> BuildEditableValue(TSharedPtr<SEditableText>& OutBox, const FString& Initial);
-	// 分类按钮点击回调
 	FReply OnCategoryClicked(ECesiumDISMainMenuCategory Cat);
-	// 图标开关切换回调
 	FReply OnToggleIcons();
-	// 运动模式循环切换回调
 	FReply OnCycleMovement();
-	// 确认按钮点击回调
 	FReply OnConfirmClicked();
-	// 获取确认按钮文本
+	FReply OnAddMapClicked();
+	FReply OnSavePendingMapClicked(int32 PendingIndex);
+	FReply OnRemoveMapClicked(int32 PendingIndex);
+	FReply OnMoveMapClicked(int32 PendingIndex, int32 Direction);
+	FReply OnToggleMapEnabledClicked(int32 PendingIndex);
+	FReply OnSetDefaultMapClicked(int32 PendingIndex);
 	FText GetConfirmText() const;
-	// 获取警告文本
+	EVisibility GetSimulationActionVisibility() const;
 	FText GetWarningText() const;
-	// 获取指定分类列表的可见性
 	EVisibility GetListVisibility(ECesiumDISMainMenuCategory Cat) const;
-	// 获取警告文本的可见性
 	EVisibility GetWarningVisibility() const;
-
-	// 待确认的设置数据（编辑中的值直接写回此处）
-	FCesiumDISMainMenuSettings PendingSettings;
-	// 是否已进入仿真
-	bool bHasEnteredSimulation = false;
-	// 当前激活的分类标签
-	ECesiumDISMainMenuCategory ActiveCategory = ECesiumDISMainMenuCategory::Network;
-	// 确认回调委托
-	FOnCesiumDISMainMenuConfirm OnConfirm;
-	// 警告文本
-	FString WarningText;
-
-	// 机载相机槽位列表容器（用于动态重建）
-	TSharedPtr<SVerticalBox> AircraftCameraListContainer;
-	// 重建机载相机槽位列表 UI
 	void RebuildAircraftCameraSlotList();
+	void RebuildMapsList();
+	void RefreshPendingMaps();
+	bool PersistMaps(FString& OutError) const;
 
-	// 以下为各设置项的可编辑文本控件指针
-	TSharedPtr<SEditableText> ListenAddressEdit;             // 监听地址
-	TSharedPtr<SEditableText> UDPPortEdit;                   // UDP 端口
-	TSharedPtr<SEditableText> ExerciseIDEdit;                // 演习编号
-	TSharedPtr<SEditableText> TimeoutEdit;                   // 实体超时
-	TSharedPtr<SEditableText> OrbitEdit;                     // 环绕灵敏度
-	TSharedPtr<SEditableText> ZoomEdit;                      // 缩放灵敏度
-	TSharedPtr<SEditableText> IconDistanceEdit;              // 图标距离阈值
-	TSharedPtr<SEditableText> AircraftMaxActiveEdit;         // 最大启用相机数
-	TSharedPtr<SEditableText> AircraftMaxSubscribersEdit;    // 最大流订阅数
-	TSharedPtr<SEditableText> AircraftSignallingAddressEdit; // 信令地址
-	TSharedPtr<SEditableText> AircraftSignallingPortEdit;    // 信令端口
+	FCesiumDISMainMenuSettings PendingSettings;
+	bool bHasEnteredSimulation = false;
+	ECesiumDISMainMenuCategory ActiveCategory = ECesiumDISMainMenuCategory::Network;
+	FOnCesiumDISMainMenuConfirm OnConfirm;
+	FSimpleDelegate OnClose;
+	FString WarningText;
+	TSharedPtr<SVerticalBox> AircraftCameraListContainer;
+	TSharedPtr<SVerticalBox> MapsListContainer;
+	TSharedPtr<FCesiumDISMapConfigRepository> Repository;
+	TArray<FCesiumDISMapProfile> PendingMaps;
+	TSharedPtr<SEditableText> ListenAddressEdit;
+	TSharedPtr<SEditableText> UDPPortEdit;
+	TSharedPtr<SEditableText> ExerciseIDEdit;
+	TSharedPtr<SEditableText> TimeoutEdit;
+	TSharedPtr<SEditableText> OrbitEdit;
+	TSharedPtr<SEditableText> ZoomEdit;
+	TSharedPtr<SEditableText> IconDistanceEdit;
+	TSharedPtr<SEditableText> AircraftMaxActiveEdit;
+	TSharedPtr<SEditableText> AircraftMaxSubscribersEdit;
+	TSharedPtr<SEditableText> AircraftSignallingAddressEdit;
+	TSharedPtr<SEditableText> AircraftSignallingPortEdit;
 };

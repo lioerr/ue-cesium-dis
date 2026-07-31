@@ -8,6 +8,8 @@
 
 class ACesium3DTileset;
 class UCesiumRasterOverlay;
+class USceneCaptureComponent2D;
+class UTextureRenderTarget2D;
 
 /** WMTS 影像源运行时参数 */
 struct CESIUM_DIS_API FCesiumDISWmtsSpec
@@ -66,6 +68,12 @@ public:
 	/** 获取瓦片集 */
 	ACesium3DTileset* GetTileset() const { return Tileset; }
 
+	static FVector2D GetWarmupSampleLongitudeLatitude(const FCesiumDISGeoBounds& Bounds, int32 SampleIndex, int32 TotalSamples);
+	static FVector GetInitialViewLongitudeLatitudeHeight(const FCesiumDISGeoBounds& Bounds);
+	bool ConfigureWarmup(const FCesiumDISMapRuntimeSpec& Spec, const FCesiumDISMapWarmupSettings& Settings, FString& Error);
+	void CaptureWarmupSample(int32 SampleIndex, int32 TotalSamples);
+	bool ConsumeWarmupActivity();
+
 protected:
 	/** Cesium 瓦片集 */
 	UPROPERTY(Transient)
@@ -74,4 +82,13 @@ protected:
 	/** 影像叠加层 */
 	UPROPERTY(Transient)
 	TObjectPtr<UCesiumRasterOverlay> Overlay;
+
+	UPROPERTY(Transient)
+	TObjectPtr<USceneCaptureComponent2D> WarmupCapture;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UTextureRenderTarget2D> WarmupRenderTarget;
+
+	FCesiumDISGeoBounds WarmupCoverage;
+	float LastWarmupLoadProgress = -1.0f;
 };

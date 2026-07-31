@@ -2,9 +2,13 @@
 
 #include "CoreMinimal.h"
 #include "Widgets/SCompoundWidget.h"
+#include "Widgets/Views/STableRow.h"
 #include "DIS/Maps/CesiumDISMapTypes.h"
 
 class FCesiumDISMapConfigRepository;
+
+/** 地图启动委托类型 */
+DECLARE_DELEGATE_OneParam(FOnMapLaunch, const FGuid&);
 
 /**
  * 中文地图选择主屏幕。
@@ -21,27 +25,26 @@ public:
 		SLATE_EVENT(FOnMapLaunch, OnLaunchCamera)
 	SLATE_END_ARGS()
 
-	/** 地图启动委托类型 */
-	DECLARE_DELEGATE_OneParam(FOnMapLaunch, const FGuid&);
-
 	void Construct(const FArguments& InArgs);
 
 	/** 刷新地图列表 */
 	void RefreshMapList();
 
-private:
-	typedef TSharedPtr<FCesiumDISMapProfile> FMapItemPtr;
-
-	TSharedRef<SWidget> MakeMapRowWidget(const FMapItemPtr& Item, const TSharedRef<STableViewBase>& OwnerTable);
-	FReply OnSettingsClicked();
-	FReply OnGameModeClicked();
-	FReply OnCameraModeClicked();
-	void OnMapSelectionChanged(FMapItemPtr Item, ESelectInfo::Type SelectInfo);
+	// 以下方法公开以便测试访问
 	EVisibility IsModeButtonVisible() const;
 	FText GetSelectedMapName() const;
 	FText GetSelectedMapDetails() const;
 	FText GetEmptyStateText() const;
 	EVisibility IsEmptyStateVisible() const;
+
+private:
+	typedef TSharedPtr<FCesiumDISMapProfile> FMapItemPtr;
+
+	TSharedRef<ITableRow> MakeMapRowWidget(FMapItemPtr Item, const TSharedRef<STableViewBase>& OwnerTable);
+	FReply OnSettingsClicked();
+	FReply OnGameModeClicked();
+	FReply OnCameraModeClicked();
+	void OnMapSelectionChanged(FMapItemPtr Item, ESelectInfo::Type SelectInfo);
 
 	TSharedPtr<FCesiumDISMapConfigRepository> Repository;
 	TArray<FMapItemPtr> MapItems;

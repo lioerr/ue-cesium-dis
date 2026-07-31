@@ -18,7 +18,7 @@ namespace MapRuntimeTestHelpers
 	static FString WriteFixture(const FString& Name, const FString& Content)
 	{
 		const FString Path = GetFixtureDir() / Name;
-		FFileHelper::SaveStringToFile(Content, *Path);
+		FFileHelper::SaveStringToFile(Content, *Path, FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM);
 		return Path;
 	}
 
@@ -65,9 +65,12 @@ bool FCesiumDISMapRuntimeSpecTest::RunTest(const FString& Parameters)
 		TestTrue(TEXT("TMS spec 应构建成功"), MakeRuntimeSpec(P, Spec, Error));
 		TestEqual(TEXT("地形 URL 应匹配"), Spec.TerrainUrl, TEXT("file:///D:/terrain/layer.json"));
 		TestTrue(TEXT("应有 TMS 元数据"), Spec.Tms.IsSet());
-		TestEqual(TEXT("TMS 标题应正确"), Spec.Tms->Title, TEXT("台湾地形图"));
-		TestEqual(TEXT("最大级别应为 3"), Spec.Tms->MaximumLevel, 3);
-		TestTrue(TEXT("ServiceBaseUrl 应以 file:/// 开头"), Spec.Tms->ServiceBaseUrl.StartsWith(TEXT("file:///")));
+		if (Spec.Tms.IsSet())
+		{
+			TestEqual(TEXT("TMS 标题应正确"), Spec.Tms->Title, TEXT("台湾地形图"));
+			TestEqual(TEXT("最大级别应为 3"), Spec.Tms->MaximumLevel, 3);
+			TestTrue(TEXT("ServiceBaseUrl 应以 file:/// 开头"), Spec.Tms->ServiceBaseUrl.StartsWith(TEXT("file:///")));
+		}
 		TestEqual(TEXT("西边界应从 TMS 派生"), Spec.Coverage.West, 120.0);
 		TestEqual(TEXT("北边界应从 TMS 派生"), Spec.Coverage.North, 25.5);
 		TestFalse(TEXT("不应有 WMTS"), Spec.Wmts.IsSet());
@@ -143,7 +146,7 @@ bool FCesiumDISMapRuntimeSpecTest::RunTest(const FString& Parameters)
 	{
 		FCesiumDISMapProfile P;
 		P.DisplayName = TEXT("TMS 无文件");
-		P.TerrainLayerJson = TEXT("file:///D:/terrain/layer.json"));
+		P.TerrainLayerJson = TEXT("file:///D:/terrain/layer.json");
 		P.ImagerySource = ECesiumDISMapImagerySource::Tms;
 		P.TmsMetadataPath = TEXT("Z:/nonexistent/tilemapresource.xml");
 
@@ -167,7 +170,7 @@ bool FCesiumDISMapRuntimeSpecTest::RunTest(const FString& Parameters)
 
 		FCesiumDISMapProfile P;
 		P.DisplayName = TEXT("TMS 覆盖范围");
-		P.TerrainLayerJson = TEXT("file:///D:/terrain/layer.json"));
+		P.TerrainLayerJson = TEXT("file:///D:/terrain/layer.json");
 		P.ImagerySource = ECesiumDISMapImagerySource::Tms;
 		P.TmsMetadataPath = TmsPath;
 		P.bUseCoverageOverride = true;
@@ -184,6 +187,47 @@ bool FCesiumDISMapRuntimeSpecTest::RunTest(const FString& Parameters)
 	}
 
 	CleanupDir();
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FCesiumDISMapWarmupSampleTest,
+	"cesium_dis.Maps.Runtime.WarmupSamples",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FCesiumDISMapWarmupSampleTest::RunTest(const FString& Parameters)
+{
+	FCesiumDISGeoBounds Bounds;
+	Bounds.West = 100.0;
+	Bounds.South = 20.0;
+	Bounds.East = 104.0;
+	Bounds.North = 24.0;
+
+	const FVector2D First = ACesiumDISMapRuntime::GetWarmupSampleLongitudeLatitude(Bounds, 0, 4);
+	const FVector2D Last = ACesiumDISMapRuntime::GetWarmupSampleLongitudeLatitude(Bounds, 3, 4);
+	TestEqual(TEXT("First sample longitude"), First.X, 100.0);
+	TestEqual(TEXT("First sample latitude"), First.Y, 20.0);
+	TestEqual(TEXT("Last sample longitude"), Last.X, 104.0);
+	TestEqual(TEXT("Last sample latitude"), Last.Y, 24.0);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCesiumDISMapInitialViewTest,
+	"cesium_dis.Maps.Runtime.InitialView",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FCesiumDISMapInitialViewTest::RunTest(const FString& Parameters)
+{
+	FCesiumDISGeoBounds Bounds;
+	Bounds.West = 100.0;
+	Bounds.South = 20.0;
+	Bounds.East = 104.0;
+	Bounds.North = 24.0;
+
+	const FVector InitialView = ACesiumDISMapRuntime::GetInitialViewLongitudeLatitudeHeight(Bounds);
+	TestEqual(TEXT("Initial view longitude is map center"), InitialView.X, 102.0);
+	TestEqual(TEXT("Initial view latitude is map center"), InitialView.Y, 22.0);
+	TestEqual(TEXT("Initial view is above terrain"), InitialView.Z, 10000.0);
 	return true;
 }
 

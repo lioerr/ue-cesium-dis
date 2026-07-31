@@ -1,6 +1,9 @@
 #if WITH_DEV_AUTOMATION_TESTS
 
 #include "CesiumDISMainMenuTypes.h"
+#include "DIS/Maps/CesiumDISMapConfigRepository.h"
+#include "DIS/Maps/CesiumDISUserConfigSaveGame.h"
+#include "DIS/UI/SCesiumDISMainMenu.h"
 #include "Misc/AutomationTest.h"
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(
@@ -74,6 +77,22 @@ bool FCesiumDISMainMenuSettingsSanitizeTest::RunTest(const FString& Parameters)
 }
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FCesiumDISMainMenuSimulationActionVisibilityTest,
+	"cesium_dis.UI.MainMenu.SimulationActionVisibility",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FCesiumDISMainMenuSimulationActionVisibilityTest::RunTest(const FString& Parameters)
+{
+	TestFalse(
+		TEXT("Settings opened from map selection do not show a simulation action"),
+		SCesiumDISMainMenu::ShouldShowSimulationAction(false));
+	TestTrue(
+		TEXT("Simulation menu keeps its bound simulation action"),
+		SCesiumDISMainMenu::ShouldShowSimulationAction(true));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 	FCesiumDISMainMenuSettingsSlotOpsTest,
 	"cesium_dis.DIS.MainMenu.SlotOperations",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
@@ -95,6 +114,64 @@ bool FCesiumDISMainMenuSettingsSlotOpsTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("Add increases count"), Settings.AircraftCamera.CameraSlots.Num(), 2);
 	TestTrue(TEXT("New slot has valid ID"), Settings.AircraftCamera.CameraSlots[1].SlotId.IsValid());
 
+	return true;
+}
+
+#endif
+
+#if WITH_DEV_AUTOMATION_TESTS
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FCesiumDISMainMenuMapEditorTest,
+	"cesium_dis.UI.MainMenu.MapEditor",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FCesiumDISMainMenuMapEditorTest::RunTest(const FString& Parameters)
+{
+	TSharedRef<FCesiumDISMapConfigRepository> Repository = MakeShared<FCesiumDISMapConfigRepository>();
+	Repository->SetSaveGame(NewObject<UCesiumDISUserConfigSaveGame>(GetTransientPackage()));
+
+	TSharedPtr<SCesiumDISMainMenu> Menu = SNew(SCesiumDISMainMenu)
+		.Repository(Repository)
+		.InitialSettings(FCesiumDISMainMenuSettings())
+		.bHasEnteredSimulation(false);
+
+	FCesiumDISMapProfile First;
+	First.DisplayName = TEXT("地图一");
+	First.TerrainLayerJson = TEXT("file:///D:/terrain/first/layer.json");
+	First.ImagerySource = ECesiumDISMapImagerySource::Tms;
+	First.TmsMetadataPath = TEXT("D:/tms/first/tilemapresource.xml");
+
+	FString Error;
+	TestTrue(TEXT("新增地图应成功"), Menu->AddMapProfile(First, Error));
+	TestEqual(TEXT("新增后应有一个地图"), Repository->GetMaps().Num(), 1);
+	const FGuid FirstId = Repository->GetMaps()[0].Id;
+	TestTrue(TEXT("第一个地图应成为默认地图"), Repository->GetDefaultMapId() == FirstId);
+
+	FCesiumDISMapProfile Second = First;
+	Second.Id.Invalidate();
+	Second.DisplayName = TEXT("地图二");
+	Second.TerrainLayerJson = TEXT("file:///D:/terrain/second/layer.json");
+	Second.TmsMetadataPath = TEXT("D:/tms/second/tilemapresource.xml");
+	TestTrue(TEXT("新增第二个地图应成功"), Menu->AddMapProfile(Second, Error));
+	const FGuid SecondId = Repository->GetMaps()[1].Id;
+
+	TestTrue(TEXT("禁用地图应成功"), Menu->SetMapEnabled(FirstId, false, Error));
+	TestFalse(TEXT("禁用地图不应保持默认"), Repository->GetDefaultMapId() == FirstId);
+	TestTrue(TEXT("启用地图应成功"), Menu->SetMapEnabled(FirstId, true, Error));
+	TestTrue(TEXT("设置默认地图应成功"), Menu->SetDefaultMapProfile(FirstId, Error));
+	TestTrue(TEXT("默认地图应更新"), Repository->GetDefaultMapId() == FirstId);
+
+	TestTrue(TEXT("排序应成功"), Menu->MoveMapProfile(0, 1, Error));
+	TestTrue(TEXT("排序应交换两个地图"), Repository->GetMaps()[1].Id == FirstId);
+
+	FCesiumDISMapProfile Updated = Repository->GetMaps()[1];
+	Updated.DisplayName = TEXT("地图一已编辑");
+	TestTrue(TEXT("编辑地图应成功"), Menu->UpdateMapProfile(Updated, Error));
+	TestEqual(TEXT("编辑后的名称应保留"), Repository->GetMaps()[1].DisplayName, TEXT("地图一已编辑"));
+
+	TestTrue(TEXT("删除地图应成功"), Menu->RemoveMapProfile(SecondId, Error));
+	TestEqual(TEXT("删除后应保留一个地图"), Repository->GetMaps().Num(), 1);
 	return true;
 }
 

@@ -1,7 +1,7 @@
 #include "CesiumDISTmsMetadata.h"
 #include "Misc/Paths.h"
 #include "Misc/FileHelper.h"
-#include "XmlParser/Public/XmlFile.h"
+#include "XmlFile.h"
 
 bool ParseTmsMetadataFile(const FString& Path, FCesiumDISTmsMetadata& Out, FString& Error)
 {
@@ -22,9 +22,16 @@ bool ParseTmsMetadataFile(const FString& Path, FCesiumDISTmsMetadata& Out, FStri
 		return false;
 	}
 
-	// 使用 FXmlFile 解析 XML
+	FString XmlContents;
+	if (!FFileHelper::LoadFileToString(XmlContents, *NormalizedPath))
+	{
+		Error = FString::Printf(TEXT("无法读取 XML 文件：%s"), *NormalizedPath);
+		return false;
+	}
+
+	// 通过字符串缓冲区解析，以统一本地文件的字符编码处理。
 	FXmlFile XmlFile;
-	if (!XmlFile.LoadFile(NormalizedPath))
+	if (!XmlFile.LoadFile(XmlContents, EConstructMethod::ConstructFromBuffer))
 	{
 		Error = FString::Printf(TEXT("XML 解析失败：%s"), *XmlFile.GetLastError());
 		return false;

@@ -2,13 +2,23 @@
 
 #include "CoreMinimal.h"
 #include "GameFramework/Actor.h"
+#include "DIS/Maps/CesiumDISMapSessionSubsystem.h"
 #include "DIS/Maps/CesiumDISMapWarmupController.h"
 #include "CesiumDISStartupCoordinator.generated.h"
 
 class ACesiumDISMapRuntime;
-class UCesiumDISMapSessionSubsystem;
 class FCesiumDISMapConfigRepository;
 class UCesiumDISCaptureHttpSubsystem;
+class SWidget;
+class SCesiumDISMapSelection;
+
+enum class ECesiumDISStartupAction : uint8
+{
+	ShowSelection,
+	StartGame,
+	StartCamera,
+	ReturnToSelection
+};
 
 /**
  * 启动协调器。
@@ -28,13 +38,19 @@ public:
 	virtual void BeginPlay() override;
 	virtual void Tick(float DeltaSeconds) override;
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
+	static ECesiumDISStartupAction ResolveStartupAction(
+		const FString& LevelName,
+		bool bHasLaunchRequest,
+		ECesiumDISLaunchMode LaunchMode);
 
 private:
 	/** 处理选择关卡 */
 	void HandleSelectionLevel();
+	void OpenSelectionSettings();
 
 	/** 处理游戏模式 */
 	void HandleGameMode();
+	void PositionPlayerAtMapCenter(const FCesiumDISGeoBounds& Bounds);
 
 	/** 处理相机模式 */
 	void HandleCameraMode();
@@ -48,6 +64,8 @@ private:
 
 	/** 当前关卡名称 */
 	FString GetCurrentLevelName() const;
+	void ShowViewportWidget(const TSharedRef<SWidget>& Widget, int32 ZOrder);
+	void RemoveViewportWidget();
 
 	/** 运行时地图 Actor */
 	UPROPERTY(Transient)
@@ -58,6 +76,9 @@ private:
 
 	/** 配置仓库 */
 	TSharedPtr<FCesiumDISMapConfigRepository> Repository;
+
+	TSharedPtr<SWidget> ViewportWidget;
+	TSharedPtr<SCesiumDISMapSelection> SelectionWidget;
 
 	/** 是否已初始化 */
 	bool bInitialized = false;

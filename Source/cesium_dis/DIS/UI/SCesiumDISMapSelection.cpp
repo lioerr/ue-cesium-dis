@@ -1,6 +1,6 @@
 #include "SCesiumDISMapSelection.h"
 #include "DIS/Maps/CesiumDISMapConfigRepository.h"
-#include "DIS/Style/CesiumDISStyle.h"
+#include "CesiumDISStyle.h"
 #include "Widgets/Layout/SBox.h"
 #include "Widgets/Layout/SScrollBox.h"
 #include "Widgets/Input/SButton.h"
@@ -8,13 +8,14 @@
 #include "Widgets/Views/SListView.h"
 #include "Widgets/Views/STableRow.h"
 #include "Widgets/Layout/SBorder.h"
-#include "Widgets/Layout/SVerticalBox.h"
-#include "Widgets/Layout/SHorizontalBox.h"
+#include "Widgets/SBoxPanel.h"
 
-TSharedRef<SWidget> SCesiumDISMapSelection::MakeMapRowWidget(const FMapItemPtr& Item, const TSharedRef<STableViewBase>& OwnerTable)
+TSharedRef<ITableRow> SCesiumDISMapSelection::MakeMapRowWidget(FMapItemPtr Item, const TSharedRef<STableViewBase>& OwnerTable)
 {
 	return
-		SNew(SBorder)
+		SNew(STableRow<FMapItemPtr>, OwnerTable)
+		[
+			SNew(SBorder)
 		.BorderImage(FCoreStyle::Get().GetBrush("WhiteBrush"))
 		.BorderBackgroundColor_Lambda([this, Item]()
 		{
@@ -44,9 +45,10 @@ TSharedRef<SWidget> SCesiumDISMapSelection::MakeMapRowWidget(const FMapItemPtr& 
 						Item->Coverage.East, Item->Coverage.North);
 					return FText::FromString(FString::Printf(TEXT("%s | %s"), *Type, *Coverage));
 				})
-				.ColorAndOpacity(CesiumDISStyle::DimText)
-				.Font(FCoreStyle::GetDefaultFontStyle("Regular", 12))
+			.ColorAndOpacity(CesiumDISStyle::DimText)
+			.Font(FCoreStyle::GetDefaultFontStyle("Regular", 12))
 			]
+		]
 		];
 }
 
@@ -104,20 +106,21 @@ void SCesiumDISMapSelection::Construct(const FArguments& InArgs)
 				// 地图列表视图
 				+ SVerticalBox::Slot().FillHeight(1.f)
 				[
-					SNew(SScrollBox)
-					.Visibility_Lambda([this]()
-					{
-						return IsEmptyStateVisible() == EVisibility::Visible
-							? EVisibility::Collapsed
-							: EVisibility::Visible;
-					})
-					[
-						SNew(SListView<FMapItemPtr>)
-						.ListItemsSource(&MapItems)
-						.OnGenerateRow(this, &SCesiumDISMapSelection::MakeMapRowWidget)
-						.OnSelectionChanged(this, &SCesiumDISMapSelection::OnMapSelectionChanged)
-						.SelectionMode(ESelectionMode::Single)
-					]
+				SNew(SScrollBox)
+				.Visibility_Lambda([this]()
+				{
+					return IsEmptyStateVisible() == EVisibility::Visible
+						? EVisibility::Collapsed
+						: EVisibility::Visible;
+				})
+				+ SScrollBox::Slot()
+				[
+					SNew(SListView<FMapItemPtr>)
+					.ListItemsSource(&MapItems)
+					.OnGenerateRow(this, &SCesiumDISMapSelection::MakeMapRowWidget)
+					.OnSelectionChanged(this, &SCesiumDISMapSelection::OnMapSelectionChanged)
+					.SelectionMode(ESelectionMode::Single)
+				]
 				]
 			]
 		]

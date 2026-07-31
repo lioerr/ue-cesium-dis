@@ -3,6 +3,9 @@
 #include "CesiumRasterOverlay.h"
 #include "CesiumTileMapServiceRasterOverlay.h"
 #include "CesiumWebMapTileServiceRasterOverlay.h"
+#include "CesiumGeoreference.h"
+#include "Components/SceneCaptureComponent2D.h"
+#include "Engine/TextureRenderTarget2D.h"
 
 bool MakeRuntimeSpec(const FCesiumDISMapProfile& Profile, FCesiumDISMapRuntimeSpec& OutSpec, FString& Error)
 {
@@ -119,7 +122,7 @@ bool ACesiumDISMapRuntime::InitializeFromProfile(const FCesiumDISMapProfile& Pro
 			TmsOverlay->Url = Tms.ServiceBaseUrl;
 			TmsOverlay->bSpecifyZoomLevels = false; // 自动检测缩放级别
 			TmsOverlay->RegisterComponent();
-			TmsOverlay->AddToTileset();
+			TmsOverlay->Activate(true);
 			Overlay = TmsOverlay;
 		}
 	}
@@ -140,7 +143,7 @@ bool ACesiumDISMapRuntime::InitializeFromProfile(const FCesiumDISMapProfile& Pro
 				WmtsOverlay->TileMatrixSetLabelPrefix = Wmts.LabelPrefix;
 			}
 			WmtsOverlay->RegisterComponent();
-			WmtsOverlay->AddToTileset();
+			WmtsOverlay->Activate(true);
 			Overlay = WmtsOverlay;
 		}
 	}
@@ -149,6 +152,99 @@ bool ACesiumDISMapRuntime::InitializeFromProfile(const FCesiumDISMapProfile& Pro
 	Tileset->RefreshTileset();
 
 	return true;
+}
+
+FVector2D ACesiumDISMapRuntime::GetWarmupSampleLongitudeLatitude(
+	const FCesiumDISGeoBounds& Bounds,
+	int32 SampleIndex,
+	int32 TotalSamples)
+{
+	const int32 GridSize = FMath::Max(1, FMath::CeilToInt(FMath::Sqrt(static_cast<float>(TotalSamples))));
+	const int32 ClampedIndex = FMath::Clamp(SampleIndex, 0, FMath::Max(0, TotalSamples - 1));
+	const int32 Column = ClampedIndex % GridSize;
+	const int32 Row = ClampedIndex / GridSize;
+	const double FractionX = GridSize > 1 ? static_cast<double>(Column) / (GridSize - 1) : 0.5;
+	const double FractionY = GridSize > 1 ? static_cast<double>(Row) / (GridSize - 1) : 0.5;
+	return FVector2D(
+		FMath::Lerp(Bounds.West, Bounds.East, FractionX),
+		FMath::Lerp(Bounds.South, Bounds.North, FractionY));
+}
+
+FVector ACesiumDISMapRuntime::GetInitialViewLongitudeLatitudeHeight(const FCesiumDISGeoBounds& Bounds)
+{
+	return FVector(
+		(Bounds.West + Bounds.East) * 0.5,
+		(Bounds.South + Bounds.North) * 0.5,
+		10000.0);
+}
+
+bool ACesiumDISMapRuntime::ConfigureWarmup(
+	const FCesiumDISMapRuntimeSpec& Spec,
+	const FCesiumDISMapWarmupSettings& Settings,
+	FString& Error)
+{
+	if (!Tileset)
+	{
+		Error = TEXT("Cesium tileset is not initialized");
+		return false;
+	}
+
+	WarmupCoverage = Spec.Coverage;
+	Tileset->SetMaximumScreenSpaceError(Settings.TargetScreenSpaceError);
+	Tileset->PreloadAncestors = true;
+	Tileset->PreloadSiblings = true;
+	Tileset->MaximumSimultaneousTileLoads = Settings.MaxConcurrentLoads;
+	if (Overlay)
+	{
+		Overlay->SetMaximumSimultaneousTileLoads(Settings.MaxConcurrentLoads);
+		Overlay->SetSubTileCacheBytes(Settings.OverlayCacheBytes);
+		Overlay->Activate(true);
+	}
+
+	if (!WarmupRenderTarget)
+	{
+		WarmupRenderTarget = NewObject<UTextureRenderTarget2D>(this);
+		WarmupRenderTarget->InitAutoFormat(64, 64);
+		WarmupRenderTarget->UpdateResourceImmediate(true);
+	}
+	if (!WarmupCapture)
+	{
+		WarmupCapture = NewObject<USceneCaptureComponent2D>(this);
+		WarmupCapture->TextureTarget = WarmupRenderTarget;
+		WarmupCapture->bCaptureEveryFrame = false;
+		WarmupCapture->bCaptureOnMovement = false;
+		WarmupCapture->RegisterComponent();
+	}
+	LastWarmupLoadProgress = Tileset->GetLoadProgress();
+	return true;
+}
+
+void ACesiumDISMapRuntime::CaptureWarmupSample(int32 SampleIndex, int32 TotalSamples)
+{
+	if (!WarmupCapture || !GetWorld())
+	{
+		return;
+	}
+
+	ACesiumGeoreference* Georeference = ACesiumGeoreference::GetDefaultGeoreference(GetWorld());
+	if (!Georeference)
+	{
+		return;
+	}
+	const FVector2D LongitudeLatitude = GetWarmupSampleLongitudeLatitude(WarmupCoverage, SampleIndex, TotalSamples);
+	const FVector Target = Georeference->TransformLongitudeLatitudeHeightPositionToUnreal(FVector(LongitudeLatitude.X, LongitudeLatitude.Y, 0.0));
+	const FVector Camera = Georeference->TransformLongitudeLatitudeHeightPositionToUnreal(FVector(LongitudeLatitude.X, LongitudeLatitude.Y, 10000.0));
+	WarmupCapture->SetWorldLocation(Camera);
+	WarmupCapture->SetWorldRotation((Target - Camera).Rotation());
+	WarmupCapture->CaptureScene();
+}
+
+bool ACesiumDISMapRuntime::ConsumeWarmupActivity()
+{
+	const float Progress = Tileset ? Tileset->GetLoadProgress() : 0.0f;
+	const bool bChanged = !FMath::IsNearlyEqual(Progress, LastWarmupLoadProgress);
+	LastWarmupLoadProgress = Progress;
+	return bChanged;
 }
 
 void ACesiumDISMapRuntime::Shutdown()
@@ -163,6 +259,13 @@ void ACesiumDISMapRuntime::Shutdown()
 	}
 
 	// 再销毁瓦片集
+	if (IsValid(WarmupCapture))
+	{
+		WarmupCapture->DestroyComponent();
+		WarmupCapture = nullptr;
+	}
+	WarmupRenderTarget = nullptr;
+
 	if (IsValid(Tileset))
 	{
 		Tileset->Destroy();

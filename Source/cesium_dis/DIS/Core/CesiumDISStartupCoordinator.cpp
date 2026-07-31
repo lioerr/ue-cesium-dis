@@ -3,17 +3,22 @@
 #include "DIS/Maps/CesiumDISMapSessionSubsystem.h"
 #include "DIS/Maps/CesiumDISMapRuntime.h"
 #include "DIS/Maps/CesiumDISMapTypes.h"
+#include "Cesium3DTileset.h"
+#include "CesiumGeoreference.h"
+#include "CesiumGlobeAnchorComponent.h"
 #include "DIS/Capture/CesiumDISCaptureHttpSubsystem.h"
 #include "DIS/UI/SCesiumDISMapSelection.h"
 #include "DIS/UI/SCesiumDISCameraWarmupOverlay.h"
-#include "DIS/Style/CesiumDISStyle.h"
+#include "DIS/UI/SCesiumDISMainMenu.h"
+#include "CesiumDISStyle.h"
 #include "Kismet/GameplayStatics.h"
 #include "Kismet/KismetSystemLibrary.h"
 #include "Engine/GameInstance.h"
 #include "Engine/World.h"
+#include "Widgets/SWeakWidget.h"
 #include "Widgets/SWidget.h"
-#include "Widgets/SSlateWidget.h"
 #include "GameFramework/PlayerController.h"
+#include "Engine/Engine.h"
 
 namespace
 {
@@ -56,6 +61,26 @@ ACesiumDISStartupCoordinator::ACesiumDISStartupCoordinator()
 {
 	PrimaryActorTick.bCanEverTick = true;
 	bInitialized = false;
+}
+
+ECesiumDISStartupAction ACesiumDISStartupCoordinator::ResolveStartupAction(
+	const FString& LevelName,
+	bool bHasLaunchRequest,
+	ECesiumDISLaunchMode LaunchMode)
+{
+	if (LevelName.Contains(TEXT("MapSelection")))
+	{
+		return ECesiumDISStartupAction::ShowSelection;
+	}
+	if (LevelName.Contains(TEXT("Main")) && bHasLaunchRequest && LaunchMode == ECesiumDISLaunchMode::Game)
+	{
+		return ECesiumDISStartupAction::StartGame;
+	}
+	if (LevelName.Contains(TEXT("CameraMode")) && bHasLaunchRequest && LaunchMode == ECesiumDISLaunchMode::Camera)
+	{
+		return ECesiumDISStartupAction::StartCamera;
+	}
+	return ECesiumDISStartupAction::ReturnToSelection;
 }
 
 void ACesiumDISStartupCoordinator::BeginPlay()
@@ -101,6 +126,7 @@ void ACesiumDISStartupCoordinator::Tick(float DeltaSeconds)
 
 void ACesiumDISStartupCoordinator::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
+	RemoveViewportWidget();
 	Super::EndPlay(EndPlayReason);
 
 	// 清理预热
@@ -142,13 +168,10 @@ void ACesiumDISStartupCoordinator::HandleSelectionLevel()
 	}
 
 	// 创建地图选择 UI
-	TSharedPtr<SCesiumDISMapSelection> SelectionWidget =
+	SelectionWidget =
 		SNew(SCesiumDISMapSelection)
 		.Repository(Repository)
-		.OnOpenSettings_Lambda([]()
-		{
-			// TODO: 打开设置面板
-		})
+		.OnOpenSettings_Lambda([this]() { OpenSelectionSettings(); })
 		.OnLaunchGame_Lambda([this](const FGuid& MapId)
 		{
 			if (UWorld* World = GetWorld())
@@ -157,10 +180,12 @@ void ACesiumDISStartupCoordinator::HandleSelectionLevel()
 				{
 					Subsystem->SetRepository(Repository.ToSharedRef());
 					FString Error;
-					Subsystem->BeginLaunch(MapId, ECesiumDISLaunchMode::Game, Error);
+					if (Subsystem->BeginLaunch(MapId, ECesiumDISLaunchMode::Game, Error))
+					{
+						UGameplayStatics::OpenLevel(this, TEXT("/Game/Main"));
+					}
 				}
 			}
-			UGameplayStatics::OpenLevel(this, TEXT("/Game/Main"));
 		})
 		.OnLaunchCamera_Lambda([this](const FGuid& MapId)
 		{
@@ -170,19 +195,29 @@ void ACesiumDISStartupCoordinator::HandleSelectionLevel()
 				{
 					Subsystem->SetRepository(Repository.ToSharedRef());
 					FString Error;
-					Subsystem->BeginLaunch(MapId, ECesiumDISLaunchMode::Camera, Error);
+					if (Subsystem->BeginLaunch(MapId, ECesiumDISLaunchMode::Camera, Error))
+					{
+						UGameplayStatics::OpenLevel(this, TEXT("/Game/CameraMode"));
+					}
 				}
 			}
-			UGameplayStatics::OpenLevel(this, TEXT("/Game/CameraMode"));
 		});
 
 	SelectionWidget->RefreshMapList();
 
-	// 显示 UI
-	if (PC->GetSlateOperations().IsValid())
-	{
-		// 使用 SlateWidget 添加到视口
-	}
+	// 显示 UI 到视口
+	ShowViewportWidget(SelectionWidget.ToSharedRef(), 0);
+}
+
+void ACesiumDISStartupCoordinator::OpenSelectionSettings()
+{
+	ShowViewportWidget(
+		SNew(SCesiumDISMainMenu)
+		.Repository(Repository)
+		.InitialSettings(FCesiumDISMainMenuSettings())
+		.bHasEnteredSimulation(false)
+		.OnClose_Lambda([this]() { HandleSelectionLevel(); }),
+		1000);
 }
 
 void ACesiumDISStartupCoordinator::HandleGameMode()
@@ -193,15 +228,10 @@ void ACesiumDISStartupCoordinator::HandleGameMode()
 		return;
 	}
 
-	auto* Subsystem = World->GetGameInstance()->GetSubsystem<UCesiumDISMapSessionSubsystem>();
-	if (!Subsystem)
-	{
-		ReturnToSelection();
-		return;
-	}
-
 	FCesiumDISMapLaunchRequest Request;
-	if (!Subsystem->ConsumeLaunchRequest(Request) || Request.Mode != ECesiumDISLaunchMode::Game)
+	auto* Subsystem = World->GetGameInstance()->GetSubsystem<UCesiumDISMapSessionSubsystem>();
+	const bool bHasLaunchRequest = Subsystem && Subsystem->ConsumeLaunchRequest(Request);
+	if (ResolveStartupAction(GetCurrentLevelName(), bHasLaunchRequest, Request.Mode) != ECesiumDISStartupAction::StartGame)
 	{
 		ReturnToSelection();
 		return;
@@ -220,11 +250,20 @@ void ACesiumDISStartupCoordinator::HandleGameMode()
 
 	// 创建地图运行时
 	MapRuntime = World->SpawnActor<ACesiumDISMapRuntime>(ACesiumDISMapRuntime::StaticClass());
-	if (!MapRuntime || !MapRuntime->InitializeFromProfile(*Profile, FString()))
+	FString InitError;
+	if (!MapRuntime || !MapRuntime->InitializeFromProfile(*Profile, InitError))
 	{
 		ReturnToSelection();
 		return;
 	}
+
+	FCesiumDISMapRuntimeSpec Spec;
+	if (!MakeRuntimeSpec(*Profile, Spec, InitError))
+	{
+		ReturnToSelection();
+		return;
+	}
+	PositionPlayerAtMapCenter(Spec.Coverage);
 
 	// 游戏模式：现有 DIS/HUD 流程继续运行
 	// DemoManager 会自动初始化
@@ -238,15 +277,10 @@ void ACesiumDISStartupCoordinator::HandleCameraMode()
 		return;
 	}
 
-	auto* Subsystem = World->GetGameInstance()->GetSubsystem<UCesiumDISMapSessionSubsystem>();
-	if (!Subsystem)
-	{
-		ReturnToSelection();
-		return;
-	}
-
 	FCesiumDISMapLaunchRequest Request;
-	if (!Subsystem->ConsumeLaunchRequest(Request) || Request.Mode != ECesiumDISLaunchMode::Camera)
+	auto* Subsystem = World->GetGameInstance()->GetSubsystem<UCesiumDISMapSessionSubsystem>();
+	const bool bHasLaunchRequest = Subsystem && Subsystem->ConsumeLaunchRequest(Request);
+	if (ResolveStartupAction(GetCurrentLevelName(), bHasLaunchRequest, Request.Mode) != ECesiumDISStartupAction::StartCamera)
 	{
 		ReturnToSelection();
 		return;
@@ -279,6 +313,11 @@ void ACesiumDISStartupCoordinator::HandleCameraMode()
 		ReturnToSelection();
 		return;
 	}
+	if (!MapRuntime->ConfigureWarmup(Spec, Profile->Warmup, Error))
+	{
+		ReturnToSelection();
+		return;
+	}
 
 	// 创建预热控制器
 	WarmupController = MakeShared<FCesiumDISMapWarmupController>();
@@ -288,10 +327,24 @@ void ACesiumDISStartupCoordinator::HandleCameraMode()
 	{
 		return MapRuntime && MapRuntime->GetTileset() ? MapRuntime->GetTileset()->GetLoadProgress() : 0.0f;
 	};
-	Callbacks.CaptureView = [](int32) {};
-	Callbacks.IsTileActivityChanged = []() { return false; };
+	Callbacks.CaptureView = [this](int32 SampleIndex)
+	{
+		if (MapRuntime && WarmupController.IsValid())
+		{
+			MapRuntime->CaptureWarmupSample(SampleIndex, WarmupController->GetTotalSamples());
+		}
+	};
+	Callbacks.IsTileActivityChanged = [this]()
+	{
+		return MapRuntime && MapRuntime->ConsumeWarmupActivity();
+	};
 
 	WarmupController->Start(Spec, Profile->Warmup, Callbacks);
+	ShowViewportWidget(
+		SNew(SCesiumDISCameraWarmupOverlay)
+		.Controller(WarmupController)
+		.OnCancel(FSimpleDelegate::CreateUObject(this, &ACesiumDISStartupCoordinator::OnWarmupCancel)),
+		1000);
 
 	// 注册就绪提供者
 	auto ReadinessProvider = MakeShared<FWarmupReadinessProvider>();
@@ -307,7 +360,53 @@ void ACesiumDISStartupCoordinator::HandleCameraMode()
 
 void ACesiumDISStartupCoordinator::ReturnToSelection()
 {
+	RemoveViewportWidget();
 	UGameplayStatics::OpenLevel(this, TEXT("/Game/MapSelection"));
+}
+
+void ACesiumDISStartupCoordinator::PositionPlayerAtMapCenter(const FCesiumDISGeoBounds& Bounds)
+{
+	UWorld* World = GetWorld();
+	APlayerController* PlayerController = World ? World->GetFirstPlayerController() : nullptr;
+	APawn* Pawn = PlayerController ? PlayerController->GetPawn() : nullptr;
+	if (!World || !PlayerController || !Pawn)
+	{
+		return;
+	}
+
+	const FVector LongitudeLatitudeHeight = ACesiumDISMapRuntime::GetInitialViewLongitudeLatitudeHeight(Bounds);
+	const FRotator LookDown(-90.0f, 0.0f, 0.0f);
+	if (UCesiumGlobeAnchorComponent* GlobeAnchor = Pawn->FindComponentByClass<UCesiumGlobeAnchorComponent>())
+	{
+		GlobeAnchor->MoveToLongitudeLatitudeHeight(LongitudeLatitudeHeight);
+		GlobeAnchor->SetEastSouthUpRotation(LookDown.Quaternion());
+	}
+	else if (ACesiumGeoreference* Georeference = ACesiumGeoreference::GetDefaultGeoreference(World))
+	{
+		Pawn->SetActorLocation(Georeference->TransformLongitudeLatitudeHeightPositionToUnreal(LongitudeLatitudeHeight));
+		Pawn->SetActorRotation(LookDown);
+	}
+	PlayerController->SetControlRotation(LookDown);
+}
+
+void ACesiumDISStartupCoordinator::ShowViewportWidget(const TSharedRef<SWidget>& Widget, int32 ZOrder)
+{
+	RemoveViewportWidget();
+	ViewportWidget = Widget;
+	if (GEngine && GEngine->GameViewport)
+	{
+		GEngine->GameViewport->AddViewportWidgetContent(ViewportWidget.ToSharedRef(), ZOrder);
+	}
+}
+
+void ACesiumDISStartupCoordinator::RemoveViewportWidget()
+{
+	if (ViewportWidget.IsValid() && GEngine && GEngine->GameViewport)
+	{
+		GEngine->GameViewport->RemoveViewportWidgetContent(ViewportWidget.ToSharedRef());
+	}
+	ViewportWidget.Reset();
+	SelectionWidget.Reset();
 }
 
 void ACesiumDISStartupCoordinator::OnWarmupTick(float DeltaSeconds)

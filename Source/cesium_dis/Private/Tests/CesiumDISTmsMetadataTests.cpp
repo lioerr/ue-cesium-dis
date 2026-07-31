@@ -18,7 +18,7 @@ namespace TmsMetadataTestHelpers
 	static FString WriteFixture(const FString& Name, const FString& Content)
 	{
 		const FString Path = GetFixtureDir() / Name;
-		FFileHelper::SaveStringToFile(Content, *Path);
+		FFileHelper::SaveStringToFile(Content, *Path, FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM);
 		return Path;
 	}
 
@@ -59,7 +59,8 @@ bool FCesiumDISTmsMetadataParseTest::RunTest(const FString& Parameters)
 	{
 		FCesiumDISTmsMetadata Out;
 		FString Error;
-		TestTrue(TEXT("有效 XML 应解析成功"), ParseTmsMetadataFile(ValidPath, Out, Error));
+		const bool bParsed = ParseTmsMetadataFile(ValidPath, Out, Error);
+		TestTrue(FString::Printf(TEXT("有效 XML 应解析成功: %s"), *Error), bParsed);
 		TestEqual(TEXT("标题应正确"), Out.Title, TEXT("台湾地形图"));
 		TestEqual(TEXT("最大级别应为 3"), Out.MaximumLevel, 3);
 		TestEqual(TEXT("瓦片宽度应为 256"), Out.TileWidth, 256);

@@ -1,5 +1,7 @@
 // 包含对应的头文件
 #include "SCesiumDISMainMenu.h"
+#include "DIS/Maps/CesiumDISMapConfigRepository.h"
+#include "DIS/Maps/CesiumDISUserConfigSaveGame.h"
 
 // 包含 DIS 样式头文件，用于获取 UI 颜色常量
 #include "CesiumDISStyle.h"
@@ -223,6 +225,9 @@ void SCesiumDISMainMenu::Construct(const FArguments& InArgs)
 	bHasEnteredSimulation = InArgs._bHasEnteredSimulation;
 	// 确认回调
 	OnConfirm = InArgs._OnConfirm;
+	OnClose = InArgs._OnClose;
+	Repository = InArgs._Repository;
+	RefreshPendingMaps();
 	// 默认激活网络分类
 	ActiveCategory = ECesiumDISMainMenuCategory::Network;
 
@@ -389,6 +394,19 @@ void SCesiumDISMainMenu::Construct(const FArguments& InArgs)
 								]
 							]
 						]
+
+						+ SOverlay::Slot()
+						[
+							SNew(SBox)
+							.Visibility(this, &SCesiumDISMainMenu::GetListVisibility, ECesiumDISMainMenuCategory::Maps)
+							[
+								SNew(SScrollBox)
+								+ SScrollBox::Slot()
+								[
+									BuildMapsList()
+								]
+							]
+						]
 					]
 
 					// 确认按钮
@@ -398,6 +416,7 @@ void SCesiumDISMainMenu::Construct(const FArguments& InArgs)
 					.Padding(FMargin(4.f, 48.f, 0.f, 0.f))
 					[
 						SNew(SButton)
+						.Visibility(this, &SCesiumDISMainMenu::GetSimulationActionVisibility)
 						.ButtonStyle(FCoreStyle::Get(), "NoBorder")  // 无边框按钮
 						.ContentPadding(FMargin(0.f, 4.f))
 						.OnClicked(this, &SCesiumDISMainMenu::OnConfirmClicked)
@@ -458,6 +477,32 @@ void SCesiumDISMainMenu::SetWarningText(const FString& InWarning)
 // 构建分类标签栏
 TSharedRef<SWidget> SCesiumDISMainMenu::BuildCategoryBar()
 {
+	auto MakeCategoryButton = [this](const FText& Label, ECesiumDISMainMenuCategory Category) -> TSharedRef<SWidget>
+	{
+		return SNew(SButton)
+			.ButtonStyle(FCoreStyle::Get(), "NoBorder")
+			.OnClicked(this, &SCesiumDISMainMenu::OnCategoryClicked, Category)
+			.Cursor(EMouseCursor::Hand)
+			[
+				SNew(STextBlock)
+				.Text(Label)
+				.ColorAndOpacity_Lambda([this, Category]()
+				{
+					return ActiveCategory == Category
+						? CesiumDISStyle::MainMenuCategoryOn
+						: CesiumDISStyle::MainMenuCategoryDim;
+				})
+			];
+	};
+
+	return SNew(SHorizontalBox)
+		+ SHorizontalBox::Slot().AutoWidth().Padding(0.f, 0.f, 36.f, 0.f)[MakeCategoryButton(FText::FromString(TEXT("网络接收")), ECesiumDISMainMenuCategory::Network)]
+		+ SHorizontalBox::Slot().AutoWidth().Padding(0.f, 0.f, 36.f, 0.f)[MakeCategoryButton(FText::FromString(TEXT("相机控制")), ECesiumDISMainMenuCategory::Camera)]
+		+ SHorizontalBox::Slot().AutoWidth().Padding(0.f, 0.f, 36.f, 0.f)[MakeCategoryButton(FText::FromString(TEXT("可视化")), ECesiumDISMainMenuCategory::Visual)]
+		+ SHorizontalBox::Slot().AutoWidth().Padding(0.f, 0.f, 36.f, 0.f)[MakeCategoryButton(FText::FromString(TEXT("机载相机")), ECesiumDISMainMenuCategory::AircraftCamera)]
+		+ SHorizontalBox::Slot().AutoWidth()[MakeCategoryButton(FText::FromString(TEXT("地图")), ECesiumDISMainMenuCategory::Maps)];
+
+#if 0
 	// Lambda：创建分类按钮
 	auto MakeCategoryButton = [this](const FText& Label, ECesiumDISMainMenuCategory Cat) -> TSharedRef<SWidget>
 	{
@@ -525,6 +570,7 @@ TSharedRef<SWidget> SCesiumDISMainMenu::BuildCategoryBar()
 		[
 			MakeCategoryButton(FText::FromString(TEXT("机载相机")), ECesiumDISMainMenuCategory::AircraftCamera)
 		];
+#endif
 }
 
 // 构建网络设置列表
@@ -900,6 +946,166 @@ TSharedRef<SWidget> SCesiumDISMainMenu::BuildVisualList()
 }
 
 // 构建设置行（标签 + 右侧控件）
+TSharedRef<SWidget> SCesiumDISMainMenu::BuildMapsList()
+{
+	return SNew(SVerticalBox)
+		+ SVerticalBox::Slot().AutoHeight().Padding(0.f, 0.f, 0.f, 12.f)
+		[
+			SNew(SButton)
+			.Text(FText::FromString(TEXT("新增地图")))
+			.OnClicked(this, &SCesiumDISMainMenu::OnAddMapClicked)
+		]
+		+ SVerticalBox::Slot().AutoHeight()
+		[
+			SAssignNew(MapsListContainer, SVerticalBox)
+		];
+}
+
+void SCesiumDISMainMenu::RebuildMapsList()
+{
+	if (!MapsListContainer.IsValid())
+	{
+		return;
+	}
+	MapsListContainer->ClearChildren();
+	for (int32 Index = 0; Index < PendingMaps.Num(); ++Index)
+	{
+		const FCesiumDISMapProfile& Profile = PendingMaps[Index];
+		const int32 PendingIndex = Index;
+		TSharedRef<SVerticalBox> Card = SNew(SVerticalBox);
+		Card->AddSlot().AutoHeight().Padding(0.f, 8.f, 0.f, 2.f)
+		[
+			SNew(STextBlock)
+			.Text(FText::FromString(Profile.Id.IsValid() ? Profile.DisplayName : TEXT("新地图")))
+			.ColorAndOpacity(CesiumDISStyle::MainMenuTitle)
+			.Font(FCoreStyle::GetDefaultFontStyle("Bold", 16))
+		];
+
+		auto AddField = [this, &Card, PendingIndex](const FText& Label, const FString& Initial, TFunction<void(FCesiumDISMapProfile&, const FString&)> Assign)
+		{
+			TSharedPtr<SEditableText> Edit;
+			Card->AddSlot().AutoHeight()
+			[
+				BuildSettingsRow(Label, SAssignNew(Edit, SEditableText)
+					.Text(FText::FromString(Initial))
+					.MinDesiredWidth(260.f)
+					.SelectAllTextWhenFocused(true)
+					.OnTextChanged_Lambda([this, PendingIndex, Assign](const FText& Text)
+					{
+						if (PendingMaps.IsValidIndex(PendingIndex))
+						{
+							Assign(PendingMaps[PendingIndex], Text.ToString());
+						}
+					}))
+			];
+		};
+
+		AddField(FText::FromString(TEXT("名称")), Profile.DisplayName, [](FCesiumDISMapProfile& Map, const FString& Value) { Map.DisplayName = Value; });
+		AddField(FText::FromString(TEXT("地形 layer.json")), Profile.TerrainLayerJson, [](FCesiumDISMapProfile& Map, const FString& Value) { Map.TerrainLayerJson = Value; });
+
+		Card->AddSlot().AutoHeight()
+		[
+			BuildSettingsRow(FText::FromString(TEXT("影像来源")), SNew(SButton)
+				.Text_Lambda([this, PendingIndex]()
+				{
+					return FText::FromString(PendingMaps[PendingIndex].ImagerySource == ECesiumDISMapImagerySource::Tms ? TEXT("TMS") : TEXT("WMTS"));
+				})
+				.OnClicked_Lambda([this, PendingIndex]()
+				{
+					PendingMaps[PendingIndex].ImagerySource = PendingMaps[PendingIndex].ImagerySource == ECesiumDISMapImagerySource::Tms
+						? ECesiumDISMapImagerySource::Wmts : ECesiumDISMapImagerySource::Tms;
+					RebuildMapsList();
+					return FReply::Handled();
+				}))
+		];
+
+		if (Profile.ImagerySource == ECesiumDISMapImagerySource::Tms)
+		{
+			AddField(FText::FromString(TEXT("TMS 元数据")), Profile.TmsMetadataPath, [](FCesiumDISMapProfile& Map, const FString& Value) { Map.TmsMetadataPath = Value; });
+		}
+		else
+		{
+			AddField(FText::FromString(TEXT("WMTS 地址")), Profile.WmtsBaseUrl, [](FCesiumDISMapProfile& Map, const FString& Value) { Map.WmtsBaseUrl = Value; });
+			AddField(FText::FromString(TEXT("WMTS 图层")), Profile.WmtsLayer, [](FCesiumDISMapProfile& Map, const FString& Value) { Map.WmtsLayer = Value; });
+			AddField(FText::FromString(TEXT("WMTS 格式")), Profile.WmtsFormat, [](FCesiumDISMapProfile& Map, const FString& Value) { Map.WmtsFormat = Value; });
+			AddField(FText::FromString(TEXT("WMTS 矩阵集")), Profile.WmtsTileMatrixSetId, [](FCesiumDISMapProfile& Map, const FString& Value) { Map.WmtsTileMatrixSetId = Value; });
+		}
+
+		Card->AddSlot().AutoHeight().Padding(0.f, 6.f, 0.f, 12.f)
+		[
+			SNew(SHorizontalBox)
+			+ SHorizontalBox::Slot().AutoWidth().Padding(0.f, 0.f, 8.f, 0.f)[SNew(SButton).Text(FText::FromString(TEXT("保存"))).OnClicked(this, &SCesiumDISMainMenu::OnSavePendingMapClicked, PendingIndex)]
+			+ SHorizontalBox::Slot().AutoWidth().Padding(0.f, 0.f, 8.f, 0.f)[SNew(SButton).Text(FText::FromString(Profile.bEnabled ? TEXT("禁用") : TEXT("启用"))).OnClicked(this, &SCesiumDISMainMenu::OnToggleMapEnabledClicked, PendingIndex)]
+			+ SHorizontalBox::Slot().AutoWidth().Padding(0.f, 0.f, 8.f, 0.f)[SNew(SButton).Text(FText::FromString(TEXT("设为默认"))).OnClicked(this, &SCesiumDISMainMenu::OnSetDefaultMapClicked, PendingIndex)]
+			+ SHorizontalBox::Slot().AutoWidth().Padding(0.f, 0.f, 8.f, 0.f)[SNew(SButton).Text(FText::FromString(TEXT("上移"))).OnClicked(this, &SCesiumDISMainMenu::OnMoveMapClicked, PendingIndex, -1)]
+			+ SHorizontalBox::Slot().AutoWidth().Padding(0.f, 0.f, 8.f, 0.f)[SNew(SButton).Text(FText::FromString(TEXT("下移"))).OnClicked(this, &SCesiumDISMainMenu::OnMoveMapClicked, PendingIndex, 1)]
+			+ SHorizontalBox::Slot().AutoWidth()[SNew(SButton).Text(FText::FromString(TEXT("删除"))).OnClicked(this, &SCesiumDISMainMenu::OnRemoveMapClicked, PendingIndex)]
+		];
+		MapsListContainer->AddSlot().AutoHeight()[Card];
+	}
+}
+
+FReply SCesiumDISMainMenu::OnAddMapClicked()
+{
+	PendingMaps.AddDefaulted();
+	RebuildMapsList();
+	return FReply::Handled();
+}
+
+FReply SCesiumDISMainMenu::OnSavePendingMapClicked(int32 PendingIndex)
+{
+	if (!PendingMaps.IsValidIndex(PendingIndex)) return FReply::Handled();
+	FString Error;
+	bool bSaved = PendingMaps[PendingIndex].Id.IsValid()
+		? UpdateMapProfile(PendingMaps[PendingIndex], Error)
+		: AddMapProfile(PendingMaps[PendingIndex], Error);
+	if (bSaved && !PersistMaps(Error)) bSaved = false;
+	if (!bSaved) SetWarningText(Error);
+	else { SetWarningText(TEXT("")); RebuildMapsList(); }
+	return FReply::Handled();
+}
+
+FReply SCesiumDISMainMenu::OnRemoveMapClicked(int32 PendingIndex)
+{
+	if (!PendingMaps.IsValidIndex(PendingIndex)) return FReply::Handled();
+	FString Error;
+	if (!PendingMaps[PendingIndex].Id.IsValid())
+	{
+		PendingMaps.RemoveAt(PendingIndex);
+		RebuildMapsList();
+		return FReply::Handled();
+	}
+	if (!RemoveMapProfile(PendingMaps[PendingIndex].Id, Error) || !PersistMaps(Error)) SetWarningText(Error);
+	else RebuildMapsList();
+	return FReply::Handled();
+}
+
+FReply SCesiumDISMainMenu::OnMoveMapClicked(int32 PendingIndex, int32 Direction)
+{
+	FString Error;
+	if (!MoveMapProfile(PendingIndex, PendingIndex + Direction, Error) || !PersistMaps(Error)) SetWarningText(Error);
+	else RebuildMapsList();
+	return FReply::Handled();
+}
+
+FReply SCesiumDISMainMenu::OnToggleMapEnabledClicked(int32 PendingIndex)
+{
+	if (!PendingMaps.IsValidIndex(PendingIndex) || !PendingMaps[PendingIndex].Id.IsValid()) return FReply::Handled();
+	FString Error;
+	if (!SetMapEnabled(PendingMaps[PendingIndex].Id, !PendingMaps[PendingIndex].bEnabled, Error) || !PersistMaps(Error)) SetWarningText(Error);
+	else RebuildMapsList();
+	return FReply::Handled();
+}
+
+FReply SCesiumDISMainMenu::OnSetDefaultMapClicked(int32 PendingIndex)
+{
+	if (!PendingMaps.IsValidIndex(PendingIndex) || !PendingMaps[PendingIndex].Id.IsValid()) return FReply::Handled();
+	FString Error;
+	if (!SetDefaultMapProfile(PendingMaps[PendingIndex].Id, Error) || !PersistMaps(Error)) SetWarningText(Error);
+	else RebuildMapsList();
+	return FReply::Handled();
+}
+
 TSharedRef<SWidget> SCesiumDISMainMenu::BuildSettingsRow(const FText& Label, TSharedRef<SWidget> Right)
 {
 	// 行内容：左侧标签 + 右侧值
@@ -937,6 +1143,10 @@ TSharedRef<SWidget> SCesiumDISMainMenu::BuildEditableValue(TSharedPtr<SEditableT
 FReply SCesiumDISMainMenu::OnCategoryClicked(ECesiumDISMainMenuCategory Cat)
 {
 	ActiveCategory = Cat;  // 切换激活分类
+	if (Cat == ECesiumDISMainMenuCategory::Maps)
+	{
+		RebuildMapsList();
+	}
 	Invalidate(EInvalidateWidgetReason::Layout | EInvalidateWidgetReason::Paint);  // 触发重新布局和重绘
 	return FReply::Handled();
 }
@@ -1013,6 +1223,7 @@ FReply SCesiumDISMainMenu::OnConfirmClicked()
 	PendingSettings.AircraftCamera.Sanitize();
 	PendingSettings.Sanitize();
 	OnConfirm.ExecuteIfBound(PendingSettings);
+	OnClose.ExecuteIfBound();
 	return FReply::Handled();
 }
 
@@ -1026,6 +1237,16 @@ FText SCesiumDISMainMenu::GetConfirmText() const
 }
 
 // 获取警告文本
+bool SCesiumDISMainMenu::ShouldShowSimulationAction(bool bHasSimulationHandler)
+{
+	return bHasSimulationHandler;
+}
+
+EVisibility SCesiumDISMainMenu::GetSimulationActionVisibility() const
+{
+	return ShouldShowSimulationAction(OnConfirm.IsBound()) ? EVisibility::Visible : EVisibility::Collapsed;
+}
+
 FText SCesiumDISMainMenu::GetWarningText() const
 {
 	return FText::FromString(WarningText);
@@ -1043,4 +1264,135 @@ EVisibility SCesiumDISMainMenu::GetWarningVisibility() const
 {
 	// 有警告文本时可见，否则折叠
 	return WarningText.IsEmpty() ? EVisibility::Collapsed : EVisibility::Visible;
+}
+
+bool SCesiumDISMainMenu::PersistMaps(FString& OutError) const
+{
+	if (!Repository.IsValid())
+	{
+		OutError = TEXT("地图配置仓库不可用");
+		return false;
+	}
+	return Repository->Save(OutError);
+}
+
+void SCesiumDISMainMenu::RefreshPendingMaps()
+{
+	PendingMaps.Reset();
+	if (Repository.IsValid())
+	{
+		PendingMaps = Repository->GetMaps();
+	}
+}
+
+bool SCesiumDISMainMenu::AddMapProfile(FCesiumDISMapProfile Profile, FString& OutError)
+{
+	if (!Repository.IsValid())
+	{
+		OutError = TEXT("地图配置仓库不可用");
+		return false;
+	}
+	const bool bSucceeded = Repository->AddMap(MoveTemp(Profile), OutError);
+	if (bSucceeded)
+	{
+		RefreshPendingMaps();
+	}
+	return bSucceeded;
+}
+
+bool SCesiumDISMainMenu::UpdateMapProfile(const FCesiumDISMapProfile& Profile, FString& OutError)
+{
+	if (!Repository.IsValid())
+	{
+		OutError = TEXT("地图配置仓库不可用");
+		return false;
+	}
+	const bool bSucceeded = Repository->UpdateMap(Profile, OutError);
+	if (bSucceeded)
+	{
+		RefreshPendingMaps();
+	}
+	return bSucceeded;
+}
+
+bool SCesiumDISMainMenu::RemoveMapProfile(const FGuid& MapId, FString& OutError)
+{
+	if (!Repository.IsValid())
+	{
+		OutError = TEXT("地图配置仓库不可用");
+		return false;
+	}
+	const bool bSucceeded = Repository->RemoveMap(MapId, OutError);
+	if (bSucceeded)
+	{
+		RefreshPendingMaps();
+	}
+	return bSucceeded;
+}
+
+bool SCesiumDISMainMenu::MoveMapProfile(int32 FromIndex, int32 ToIndex, FString& OutError)
+{
+	if (!Repository.IsValid())
+	{
+		OutError = TEXT("地图配置仓库不可用");
+		return false;
+	}
+	if (!Repository->MoveMap(FromIndex, ToIndex))
+	{
+		OutError = TEXT("地图排序位置无效");
+		return false;
+	}
+	RefreshPendingMaps();
+	return true;
+}
+
+bool SCesiumDISMainMenu::SetMapEnabled(const FGuid& MapId, bool bEnabled, FString& OutError)
+{
+	if (!Repository.IsValid())
+	{
+		OutError = TEXT("地图配置仓库不可用");
+		return false;
+	}
+	const TArray<FCesiumDISMapProfile>& Maps = Repository->GetMaps();
+	const FCesiumDISMapProfile* Existing = Maps.FindByPredicate([MapId](const FCesiumDISMapProfile& Profile) { return Profile.Id == MapId; });
+	if (!Existing)
+	{
+		OutError = TEXT("未找到地图");
+		return false;
+	}
+	FCesiumDISMapProfile Updated = *Existing;
+	Updated.bEnabled = bEnabled;
+	if (!Repository->UpdateMap(Updated, OutError))
+	{
+		return false;
+	}
+	if (!bEnabled && Repository->GetDefaultMapId() == MapId)
+	{
+		const FCesiumDISMapProfile* Replacement = Repository->GetMaps().FindByPredicate([](const FCesiumDISMapProfile& Profile) { return Profile.bEnabled; });
+		if (Replacement)
+		{
+			Repository->SetDefaultMap(Replacement->Id, OutError);
+		}
+		else if (UCesiumDISUserConfigSaveGame* SaveGame = Repository->GetSaveGame())
+		{
+			SaveGame->DefaultMapId.Invalidate();
+		}
+	}
+	RefreshPendingMaps();
+	return true;
+}
+
+bool SCesiumDISMainMenu::SetDefaultMapProfile(const FGuid& MapId, FString& OutError)
+{
+	if (!Repository.IsValid())
+	{
+		OutError = TEXT("地图配置仓库不可用");
+		return false;
+	}
+	const bool bSucceeded = Repository->SetDefaultMap(MapId, OutError);
+	if (bSucceeded)
+	{
+		RefreshPendingMaps();
+	}
+	return bSucceeded;
 }

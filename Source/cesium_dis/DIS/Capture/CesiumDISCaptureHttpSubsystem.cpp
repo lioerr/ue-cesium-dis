@@ -683,13 +683,11 @@ bool UCesiumDISCaptureHttpSubsystem::HandleCameraStatusRequest(
 TUniquePtr<FHttpServerResponse> UCesiumDISCaptureHttpSubsystem::MakeCameraStatusResponse(
 	const ICesiumDISCaptureReadinessProvider& Provider)
 {
-	using namespace CesiumDISCaptureHttpPrivate;
-
-	const FString Mode = EscapeJsonString(Provider.GetMode());
-	const FString MapId = EscapeJsonString(Provider.GetMapId());
-	const FString MapName = EscapeJsonString(Provider.GetMapName());
-	const FString Stage = EscapeJsonString(Provider.GetStage());
-	const FString Message = EscapeJsonString(Provider.GetMessage());
+	const FString Mode = CesiumDISCaptureHttpPrivate::EscapeJsonString(Provider.GetMode());
+	const FString MapId = CesiumDISCaptureHttpPrivate::EscapeJsonString(Provider.GetMapId());
+	const FString MapName = CesiumDISCaptureHttpPrivate::EscapeJsonString(Provider.GetMapName());
+	const FString Stage = CesiumDISCaptureHttpPrivate::EscapeJsonString(Provider.GetStage());
+	const FString Message = CesiumDISCaptureHttpPrivate::EscapeJsonString(Provider.GetMessage());
 
 	const FString Body = FString::Printf(TEXT(
 		"{"
@@ -707,7 +705,7 @@ TUniquePtr<FHttpServerResponse> UCesiumDISCaptureHttpSubsystem::MakeCameraStatus
 		*Message);
 
 	auto Response = FHttpServerResponse::Create(Body, TEXT("application/json"));
-	Response->Code = EHttpServerResponseCodes::Ok;
+	Response->Code = CesiumDISCaptureHttpPrivate::ToResponseCode(200);
 	return Response;
 }
 
@@ -715,9 +713,7 @@ TUniquePtr<FHttpServerResponse> UCesiumDISCaptureHttpSubsystem::MakeCameraStatus
 TUniquePtr<FHttpServerResponse> UCesiumDISCaptureHttpSubsystem::MakeWarmingUpResponse(
 	const ICesiumDISCaptureReadinessProvider& Provider)
 {
-	using namespace CesiumDISCaptureHttpPrivate;
-
-	const FString Stage = EscapeJsonString(Provider.GetStage());
+	const FString Stage = CesiumDISCaptureHttpPrivate::EscapeJsonString(Provider.GetStage());
 
 	const FString Body = FString::Printf(TEXT(
 		"{"
@@ -729,6 +725,6 @@ TUniquePtr<FHttpServerResponse> UCesiumDISCaptureHttpSubsystem::MakeWarmingUpRes
 		*Stage);
 
 	auto Response = FHttpServerResponse::Create(Body, TEXT("application/json"));
-	Response->Code = EHttpServerResponseCodes::ServiceUnavailable;
+	Response->Code = CesiumDISCaptureHttpPrivate::ToResponseCode(503);
 	return Response;
 }

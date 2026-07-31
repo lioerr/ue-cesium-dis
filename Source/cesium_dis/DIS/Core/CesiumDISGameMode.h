@@ -22,4 +22,9 @@ class CESIUM_DIS_API ACesiumDISGameMode : public AGameModeBase
 public:
 	// 构造函数，在内部设置默认 Pawn 类
 	ACesiumDISGameMode();
+
+	virtual void BeginPlay() override;
+
+	/** Returns whether a level needs the map-startup coordinator. */
+	static bool RequiresStartupCoordinator(const FString& LevelName);
 };

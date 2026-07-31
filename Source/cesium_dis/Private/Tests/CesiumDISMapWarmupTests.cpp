@@ -161,12 +161,12 @@ bool FCesiumDISMapWarmupTest::RunTest(const FString& Parameters)
 		FCesiumDISMapWarmupSettings Settings;
 		Settings.GridDensity = 2;
 		Settings.SettleSeconds = 1.0f;
-		Settings.TimeoutSeconds = 5.0f;
+		Settings.TimeoutSeconds = 10.0f;
 
 		Ctrl.Start(Spec, Settings, Fake.MakeCallbacks());
 
 		// 累积时间但未超时
-		Ctrl.Tick(4.0f);
+		Ctrl.Tick(9.0f);
 		TestEqual(TEXT("超时前应为 Warming"), (int32)Ctrl.GetStatus().State, (int32)ECesiumDISMapWarmupState::Warming);
 
 		// 超过超时

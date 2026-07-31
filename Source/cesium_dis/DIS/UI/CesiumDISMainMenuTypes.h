@@ -18,6 +18,8 @@ enum class ECesiumDISMainMenuCategory : uint8
 	Camera,            // 相机设置类别（视角控制相关）
 	Visual,            // 视觉设置类别（图标显示、运动模式等）
 	AircraftCamera     // 飞机相机设置类别（飞机跟随相机配置）
+,
+	Maps
 };
 
 /**

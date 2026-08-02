@@ -48,7 +48,9 @@ struct FCesiumDISCaptureRequest
 	double Lat = 0.0;           // 纬度（度）
 	double Lon = 0.0;           // 经度（度）
 	double Alt = 0.0;           // 海拔高度（米）
-	// 相机局部坐标系（UE: +X前, +Y右, +Z上）相对于 ENU 的姿态四元数
+	// 相机局部坐标系（UE: +X前, +Y右, +Z上）相对于本地 ESU（东-南-上）坐标系的姿态四元数，
+	// 即 UCesiumGlobeAnchorComponent::SetEastSouthUpRotation 接受的旋转；
+	// 客户端应发送 FRotator(Pitch, heading - 90, Roll).Quaternion()（heading 0 = 正北）。
 	// JSON 中四元数顺序为 w,x,y,z；FQuat 构造函数顺序为 (X, Y, Z, W)
 	FQuat Quat = FQuat::Identity;
 

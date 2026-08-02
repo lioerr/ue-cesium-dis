@@ -57,6 +57,7 @@ private:
 
 	/** 返回地图选择关卡 */
 	void ReturnToSelection();
+	void ReturnToSelection(const FString& Reason);
 
 	/** 预热回调 */
 	void OnWarmupTick(float DeltaSeconds);

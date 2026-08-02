@@ -46,20 +46,23 @@ bool FCesiumDISCaptureMergeDefaultsTest::RunTest(const FString& Parameters)
 }
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(
-	FCesiumDISCaptureEnuToEsuTest,
-	"cesium_dis.DIS.Capture.EnuQuatToEsuRotator",
+	FCesiumDISEsuQuatToRotatorTest,
+	"cesium_dis.DIS.Capture.EsuQuatToRotator",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 
-bool FCesiumDISCaptureEnuToEsuTest::RunTest(const FString& Parameters)
+bool FCesiumDISEsuQuatToRotatorTest::RunTest(const FString& Parameters)
 {
-	const FRotator Esu = FCesiumDISCaptureMath::EnuQuatToEsuRotator(FQuat::Identity);
-	const FVector NorthInEnu(0, 1, 0);
-	const FVector Mapped = Esu.RotateVector(NorthInEnu);
-	const FVector EsuY = FCesiumDISCaptureMath::EnuVectorToEsu(FVector(0, 1, 0));
-	TestTrue(TEXT("North → South"), EsuY.Equals(FVector(0, -1, 0), 1e-4f));
-	TestTrue(TEXT("East unchanged"), FCesiumDISCaptureMath::EnuVectorToEsu(FVector(1, 0, 0)).Equals(FVector(1, 0, 0), 1e-4f));
-	TestTrue(TEXT("Up unchanged"), FCesiumDISCaptureMath::EnuVectorToEsu(FVector(0, 0, 1)).Equals(FVector(0, 0, 1), 1e-4f));
-	TestTrue(TEXT("Rotator maps North to South"), Mapped.Equals(FVector(0, -1, 0), 1e-4f));
+	// heading 0（正北）：ESU 中 forward = -Y（北），rotator Yaw = -90
+	const FRotator North = FCesiumDISCaptureMath::EsuQuatToRotator(FRotator(0.f, -90.f, 0.f).Quaternion());
+	TestTrue(TEXT("North yaw -90"), FMath::IsNearlyEqual(North.Yaw, -90.f, 0.05f));
+	TestTrue(TEXT("North forward"), North.Vector().Equals(FVector(0, -1, 0), 1e-3f));
+	// heading 90、pitch -60（朝东下倾）：forward = (0.5, 0, -sqrt(3)/2)
+	const FRotator Oblique = FCesiumDISCaptureMath::EsuQuatToRotator(FRotator(-60.f, 0.f, 0.f).Quaternion());
+	TestTrue(TEXT("Oblique forward east-down"),
+		Oblique.Vector().Equals(FVector(0.5f, 0.f, -0.8660254f), 1e-3f));
+	// 垂直向下（nadir）
+	const FRotator Nadir = FCesiumDISCaptureMath::EsuQuatToRotator(FRotator(-90.f, -90.f, 0.f).Quaternion());
+	TestTrue(TEXT("Nadir forward down"), Nadir.Vector().Equals(FVector(0, 0, -1), 1e-3f));
 	return true;
 }
 

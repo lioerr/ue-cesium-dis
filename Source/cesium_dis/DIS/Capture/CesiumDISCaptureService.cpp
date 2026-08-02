@@ -179,8 +179,8 @@ bool UCesiumDISCaptureService::PrepareView(UWorld* World, const FCesiumDISCaptur
 	// 使用经纬高定位相机
 	GlobeAnchor->MoveToLongitudeLatitudeHeight(FVector(Merged.Lon, Merged.Lat, Merged.Alt));
 
-	// 设置 ESU 旋转
-	const FRotator EsuRot = FCesiumDISCaptureMath::EnuQuatToEsuRotator(Merged.Quat);
+	// 设置 ESU 旋转（请求四元数即相对本地 ESU 的姿态，直接使用）
+	const FRotator EsuRot = FCesiumDISCaptureMath::EsuQuatToRotator(Merged.Quat);
 	GlobeAnchor->SetEastSouthUpRotation(EsuRot.Quaternion());
 
 	// 计算水平视场角并设置捕获参数

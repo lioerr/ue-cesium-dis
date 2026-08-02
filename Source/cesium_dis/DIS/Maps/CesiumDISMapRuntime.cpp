@@ -108,7 +108,11 @@ bool ACesiumDISMapRuntime::InitializeFromProfile(const FCesiumDISMapProfile& Pro
 		return false;
 	}
 
+	// 设置瓦片集来源为 URL（默认为 CesiumIon）
+	Tileset->SetTilesetSource(ETilesetSource::FromUrl);
+
 	// 设置地形 URL
+	UE_LOG(LogTemp, Log, TEXT("[CesiumDIS] 地形 URL: %s"), *Spec.TerrainUrl);
 	Tileset->SetUrl(Spec.TerrainUrl);
 
 	// 创建影像叠加层
@@ -120,10 +124,15 @@ bool ACesiumDISMapRuntime::InitializeFromProfile(const FCesiumDISMapProfile& Pro
 		if (TmsOverlay)
 		{
 			TmsOverlay->Url = Tms.ServiceBaseUrl;
-			TmsOverlay->bSpecifyZoomLevels = false; // 自动检测缩放级别
+			UE_LOG(LogTemp, Log, TEXT("[CesiumDIS] TMS 叠加层 URL: %s, MaxLevel=%d"), *Tms.ServiceBaseUrl, Tms.MaximumLevel);
+			// 显式指定缩放级别，避免自动检测读取 tilemapresource.xml 失败
+			TmsOverlay->bSpecifyZoomLevels = true;
+			TmsOverlay->MinimumLevel = 0;
+			TmsOverlay->MaximumLevel = Tms.MaximumLevel;
 			TmsOverlay->RegisterComponent();
 			TmsOverlay->Activate(true);
 			Overlay = TmsOverlay;
+			UE_LOG(LogTemp, Log, TEXT("[CesiumDIS] TMS 叠加层已创建并激活"));
 		}
 	}
 	else if (Spec.Wmts.IsSet())
@@ -148,8 +157,7 @@ bool ACesiumDISMapRuntime::InitializeFromProfile(const FCesiumDISMapProfile& Pro
 		}
 	}
 
-	// 刷新瓦片集
-	Tileset->RefreshTileset();
+	// SetUrl 已触发加载，不再额外调用 RefreshTileset 避免竞态
 
 	return true;
 }

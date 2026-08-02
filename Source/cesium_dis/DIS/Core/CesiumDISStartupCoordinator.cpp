@@ -6,9 +6,11 @@
 #include "Cesium3DTileset.h"
 #include "CesiumGeoreference.h"
 #include "CesiumGlobeAnchorComponent.h"
+#include "CesiumOriginShiftComponent.h"
+#include "CesiumSunSky.h"
+#include "EngineUtils.h"
 #include "DIS/Capture/CesiumDISCaptureHttpSubsystem.h"
 #include "DIS/UI/SCesiumDISMapSelection.h"
-#include "DIS/UI/SCesiumDISCameraWarmupOverlay.h"
 #include "DIS/UI/SCesiumDISMainMenu.h"
 #include "CesiumDISStyle.h"
 #include "Kismet/GameplayStatics.h"
@@ -18,6 +20,7 @@
 #include "Widgets/SWeakWidget.h"
 #include "Widgets/SWidget.h"
 #include "GameFramework/PlayerController.h"
+#include "GameFramework/MovementComponent.h"
 #include "Engine/Engine.h"
 
 namespace
@@ -34,7 +37,9 @@ namespace
 		virtual bool IsCaptureReady() const override
 		{
 			auto Ctrl = WeakController.Pin();
-			return Ctrl.IsValid() && Ctrl->GetStatus().IsReady();
+			// 无预热控制器时始终就绪（截图请求通过 Settle 机制等待瓦片）
+			if (!Ctrl.IsValid()) { return true; }
+			return Ctrl->GetStatus().IsReady();
 		}
 		virtual FString GetMode() const override { return Mode; }
 		virtual FString GetMapId() const override { return MapId; }
@@ -282,7 +287,8 @@ void ACesiumDISStartupCoordinator::HandleCameraMode()
 	const bool bHasLaunchRequest = Subsystem && Subsystem->ConsumeLaunchRequest(Request);
 	if (ResolveStartupAction(GetCurrentLevelName(), bHasLaunchRequest, Request.Mode) != ECesiumDISStartupAction::StartCamera)
 	{
-		ReturnToSelection();
+		ReturnToSelection(FString::Printf(TEXT("相机模式启动验证失败 (bHasLaunchRequest=%d, Mode=%d)"),
+			bHasLaunchRequest ? 1 : 0, static_cast<int32>(Request.Mode)));
 		return;
 	}
 
@@ -293,62 +299,72 @@ void ACesiumDISStartupCoordinator::HandleCameraMode()
 
 	if (!Profile)
 	{
-		ReturnToSelection();
+		ReturnToSelection(FString::Printf(TEXT("未找到地图配置: %s"), *Request.MapId.ToString()));
 		return;
 	}
 
-	// 创建地图运行时
+	// 销毁关卡中预放置的 Cesium3DTileset（避免与动态创建的冲突）
+	for (TActorIterator<ACesium3DTileset> It(World); It; ++It)
+	{
+		UE_LOG(LogTemp, Log, TEXT("[CesiumDIS] 销毁预放置的 Cesium3DTileset: %s"), *It->GetName());
+		It->Destroy();
+	}
+
+	// 创建地图运行时（动态生成 Cesium3DTileset + 影像叠加层）
 	MapRuntime = World->SpawnActor<ACesiumDISMapRuntime>(ACesiumDISMapRuntime::StaticClass());
 	FString Error;
 	if (!MapRuntime || !MapRuntime->InitializeFromProfile(*Profile, Error))
 	{
-		ReturnToSelection();
+		ReturnToSelection(FString::Printf(TEXT("地图运行时初始化失败: %s"), *Error));
 		return;
 	}
 
-	// 构建运行时参数
+	// 构建运行时参数（获取覆盖范围）
 	FCesiumDISMapRuntimeSpec Spec;
 	if (!MakeRuntimeSpec(*Profile, Spec, Error))
 	{
-		ReturnToSelection();
-		return;
-	}
-	if (!MapRuntime->ConfigureWarmup(Spec, Profile->Warmup, Error))
-	{
-		ReturnToSelection();
+		ReturnToSelection(FString::Printf(TEXT("运行时参数构建失败: %s"), *Error));
 		return;
 	}
 
-	// 创建预热控制器
-	WarmupController = MakeShared<FCesiumDISMapWarmupController>();
+	// 定位相机到影像中心上方 10000m 俲视正下方
+	PositionPlayerAtMapCenter(Spec.Coverage);
 
-	FCesiumDISWarmupCallbacks Callbacks;
-	Callbacks.GetLoadProgress = [this]()
+	// 彻底冻结 DynamicPawn：销毁移动组件 + 禁用 OriginShift + 停止 Tick
+	if (APlayerController* PC = World->GetFirstPlayerController())
 	{
-		return MapRuntime && MapRuntime->GetTileset() ? MapRuntime->GetTileset()->GetLoadProgress() : 0.0f;
-	};
-	Callbacks.CaptureView = [this](int32 SampleIndex)
-	{
-		if (MapRuntime && WarmupController.IsValid())
+		if (APawn* Pawn = PC->GetPawn())
 		{
-			MapRuntime->CaptureWarmupSample(SampleIndex, WarmupController->GetTotalSamples());
+			// 销毁 FloatingPawnMovement（DynamicPawn 的重力/惯性来源）
+			if (UMovementComponent* Movement = Pawn->FindComponentByClass<UMovementComponent>())
+			{
+				Movement->DestroyComponent();
+			}
+			// 销毁 CesiumOriginShift（防止地球原点自动偏移）
+			if (UActorComponent* OriginShift = Pawn->FindComponentByClass<UCesiumOriginShiftComponent>())
+			{
+				OriginShift->DestroyComponent();
+			}
+			// 禁用 Pawn 的 Tick，确保不会有任何更新
+			Pawn->SetActorTickEnabled(false);
+			UE_LOG(LogTemp, Log, TEXT("[CesiumDIS] Pawn 已冻结（销毁移动组件 + 禁用Tick）"));
 		}
-	};
-	Callbacks.IsTileActivityChanged = [this]()
+	}
+
+	// 确保太阳天空为北京时区白天
+	for (TActorIterator<ACesiumSunSky> It(World); It; ++It)
 	{
-		return MapRuntime && MapRuntime->ConsumeWarmupActivity();
-	};
+		It->TimeZone = 8.0;           // UTC+8 北京
+		It->SolarTime = 12.0;         // 正午
+		It->UseDaylightSavingTime = false;
+		It->UpdateSun();
+		UE_LOG(LogTemp, Log, TEXT("[CesiumDIS] CesiumSunSky 已设置为北京时区正午"));
+		break;
+	}
 
-	WarmupController->Start(Spec, Profile->Warmup, Callbacks);
-	ShowViewportWidget(
-		SNew(SCesiumDISCameraWarmupOverlay)
-		.Controller(WarmupController)
-		.OnCancel(FSimpleDelegate::CreateUObject(this, &ACesiumDISStartupCoordinator::OnWarmupCancel)),
-		1000);
-
-	// 注册就绪提供者
+	// 注册就绪提供者（立即就绪，截图请求通过 Settle 机制等待瓦片加载）
 	auto ReadinessProvider = MakeShared<FWarmupReadinessProvider>();
-	ReadinessProvider->WeakController = WarmupController;
+	ReadinessProvider->WeakController = nullptr; // 无预热控制器
 	ReadinessProvider->MapId = Profile->Id.ToString();
 	ReadinessProvider->MapName = Profile->DisplayName;
 
@@ -356,12 +372,20 @@ void ACesiumDISStartupCoordinator::HandleCameraMode()
 	{
 		HttpSubsystem->SetReadinessProvider(ReadinessProvider);
 	}
+
+	UE_LOG(LogTemp, Log, TEXT("[CesiumDIS] 相机模式就绪，等待截图请求"));
 }
 
 void ACesiumDISStartupCoordinator::ReturnToSelection()
 {
 	RemoveViewportWidget();
 	UGameplayStatics::OpenLevel(this, TEXT("/Game/MapSelection"));
+}
+
+void ACesiumDISStartupCoordinator::ReturnToSelection(const FString& Reason)
+{
+	UE_LOG(LogTemp, Warning, TEXT("[CesiumDIS] 返回地图选择: %s"), *Reason);
+	ReturnToSelection();
 }
 
 void ACesiumDISStartupCoordinator::PositionPlayerAtMapCenter(const FCesiumDISGeoBounds& Bounds)
@@ -371,10 +395,14 @@ void ACesiumDISStartupCoordinator::PositionPlayerAtMapCenter(const FCesiumDISGeo
 	APawn* Pawn = PlayerController ? PlayerController->GetPawn() : nullptr;
 	if (!World || !PlayerController || !Pawn)
 	{
+		UE_LOG(LogTemp, Warning, TEXT("[CesiumDIS] 定位失败: World=%d, PC=%d, Pawn=%d"),
+			World ? 1 : 0, PlayerController ? 1 : 0, Pawn ? 1 : 0);
 		return;
 	}
 
 	const FVector LongitudeLatitudeHeight = ACesiumDISMapRuntime::GetInitialViewLongitudeLatitudeHeight(Bounds);
+	UE_LOG(LogTemp, Log, TEXT("[CesiumDIS] 定位到地图中心: Lon=%.4f, Lat=%.4f, H=%.0f"),
+		LongitudeLatitudeHeight.X, LongitudeLatitudeHeight.Y, LongitudeLatitudeHeight.Z);
 	const FRotator LookDown(-90.0f, 0.0f, 0.0f);
 	if (UCesiumGlobeAnchorComponent* GlobeAnchor = Pawn->FindComponentByClass<UCesiumGlobeAnchorComponent>())
 	{

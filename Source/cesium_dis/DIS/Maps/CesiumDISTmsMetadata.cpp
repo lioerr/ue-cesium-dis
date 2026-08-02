@@ -2,6 +2,7 @@
 #include "Misc/Paths.h"
 #include "Misc/FileHelper.h"
 #include "XmlFile.h"
+#include "Internationalization/Regex.h"
 
 bool ParseTmsMetadataFile(const FString& Path, FCesiumDISTmsMetadata& Out, FString& Error)
 {
@@ -14,26 +15,66 @@ bool ParseTmsMetadataFile(const FString& Path, FCesiumDISTmsMetadata& Out, FStri
 		return false;
 	}
 
-	// 规范化路径
-	FString NormalizedPath = FPaths::ConvertRelativePathToFull(Path);
+	// 剥离 file:/// 协议前缀，转换为纯文件系统路径
+	FString LocalPath = Path;
+	if (LocalPath.StartsWith(TEXT("file:///")))
+	{
+		LocalPath = LocalPath.Mid(8); // 去掉 "file:///"
+	}
+	else if (LocalPath.StartsWith(TEXT("file://")))
+	{
+		LocalPath = LocalPath.Mid(7); // 去掉 "file://"
+	}
+
+	// 直接使用配置中的路径（已经是绝对路径）
+	FString NormalizedPath = LocalPath;
+	FPaths::NormalizeFilename(NormalizedPath);
 	if (!FPaths::FileExists(NormalizedPath))
 	{
 		Error = FString::Printf(TEXT("文件不存在：%s"), *NormalizedPath);
 		return false;
 	}
 
+	// 读取文件内容
 	FString XmlContents;
 	if (!FFileHelper::LoadFileToString(XmlContents, *NormalizedPath))
 	{
-		Error = FString::Printf(TEXT("无法读取 XML 文件：%s"), *NormalizedPath);
+		Error = FString::Printf(TEXT("无法读取文件：%s"), *NormalizedPath);
 		return false;
 	}
 
-	// 通过字符串缓冲区解析，以统一本地文件的字符编码处理。
+	// 剥离 XML 声明（<?xml ...?>），UE 的 FXmlFile 解析器可能不支持
+	FString TrimmedContent = XmlContents.TrimStart();
+	if (TrimmedContent.StartsWith(TEXT("<?xml")))
+	{
+		int32 DeclEnd = TrimmedContent.Find(TEXT("?>"));
+		if (DeclEnd != INDEX_NONE)
+		{
+			XmlContents = TrimmedContent.Mid(DeclEnd + 2).TrimStart();
+		}
+	}
+
+	// UE 的 FXmlFile 解析器不支持属性中 = 号周围的空格（如 version = "1.0.0"）
+	// 用正则去掉 = 周围的空白
+	static const FRegexPattern SpaceAroundEquals(TEXT("\\s*=\\s*"));
+	FRegexMatcher Matcher(SpaceAroundEquals, XmlContents);
+	FString FixedXml;
+	int32 LastEnd = 0;
+	while (Matcher.FindNext())
+	{
+		FixedXml += XmlContents.Mid(LastEnd, Matcher.GetMatchBeginning() - LastEnd);
+		FixedXml += TEXT("=");
+		LastEnd = Matcher.GetMatchEnding();
+	}
+	FixedXml += XmlContents.Mid(LastEnd);
+	XmlContents = FixedXml;
+
+	// 从缓冲区解析 XML
 	FXmlFile XmlFile;
 	if (!XmlFile.LoadFile(XmlContents, EConstructMethod::ConstructFromBuffer))
 	{
-		Error = FString::Printf(TEXT("XML 解析失败：%s"), *XmlFile.GetLastError());
+		Error = FString::Printf(TEXT("XML 解析失败：%s | 内容前100字符: %s"),
+			*XmlFile.GetLastError(), *XmlContents.Left(100));
 		return false;
 	}
 
@@ -74,6 +115,28 @@ bool ParseTmsMetadataFile(const FString& Path, FCesiumDISTmsMetadata& Out, FStri
 	Out.Coverage.South = FCString::Atod(*MinY);
 	Out.Coverage.East = FCString::Atod(*MaxX);
 	Out.Coverage.North = FCString::Atod(*MaxY);
+
+	// 检测 SRS，如果是 EPSG:3857（Web Mercator）则转换为 WGS84 经纬度
+	const FXmlNode* SrsNode = RootNode->FindChildNode(TEXT("SRS"));
+	if (SrsNode)
+	{
+		FString Srs = SrsNode->GetContent().TrimStartAndEnd().ToUpper();
+		if (Srs.Contains(TEXT("3857")) || Srs.Contains(TEXT("900913")))
+		{
+			// Web Mercator → WGS84 转换
+			auto MercatorXToLon = [](double X) { return X / 6378137.0 * (180.0 / PI); };
+			auto MercatorYToLat = [](double Y)
+			{
+				double LatRad = 2.0 * FMath::Atan(FMath::Exp(Y / 6378137.0)) - PI / 2.0;
+				return LatRad * (180.0 / PI);
+			};
+
+			Out.Coverage.West = MercatorXToLon(Out.Coverage.West);
+			Out.Coverage.East = MercatorXToLon(Out.Coverage.East);
+			Out.Coverage.South = MercatorYToLat(Out.Coverage.South);
+			Out.Coverage.North = MercatorYToLat(Out.Coverage.North);
+		}
+	}
 
 	// 验证边界
 	if (!Out.Coverage.IsValid(Error))

@@ -20,21 +20,12 @@ FVector FCesiumDISCaptureMath::EnuVectorToEsu(const FVector& Enu)
 	return FVector(Enu.X, -Enu.Y, Enu.Z);
 }
 
-// 将 ENU 四元数转换为 ESU 旋转器
-FRotator FCesiumDISCaptureMath::EnuQuatToEsuRotator(const FQuat& CamToEnu)
+// 将相机相对本地 ESU（东-南-上）坐标系的姿态四元数转换为 UE 旋转器
+FRotator FCesiumDISCaptureMath::EsuQuatToRotator(const FQuat& CamToEsu)
 {
-	// R_esu = T * R_enu，其中 T = diag(1,-1,1) 是 Y 轴翻转矩阵
-	const FMatrix R_enu = CamToEnu.ToMatrix();  // 将四元数转换为旋转矩阵
-	// 构建 Y 轴翻转矩阵 T
-	const FMatrix T(
-		FPlane(1, 0, 0, 0),
-		FPlane(0, -1, 0, 0),
-		FPlane(0, 0, 1, 0),
-		FPlane(0, 0, 0, 1));
-	// 计算 ESU 旋转矩阵
-	const FMatrix R_esu = T * R_enu;
-	// 转换为旋转器并返回
-	return R_esu.Rotator();
+	// 请求四元数即为可直接用于 SetEastSouthUpRotation 的 ESU 姿态，
+	// 与 DIS 实体参考实现（MakeEastSouthUpRotation）保持一致，无需再翻转坐标轴。
+	return CamToEsu.Rotator();
 }
 
 // 解析图像格式字符串

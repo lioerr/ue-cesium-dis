@@ -10,10 +10,10 @@ function parseArgs(argv) {
 		intervalMs: 5000,
 		lat: 25.0330,
 		lon: 121.5654,
-		alt: 3000,
+		alt: 10000,
 		stepEastMeters: 500,
-		heading: 90,
-		pitch: -60,
+		heading: 0,
+		pitch: -90,
 		roll: 0,
 		format: 'png',
 		out: path.join(__dirname, 'camrea-output'),
@@ -59,22 +59,23 @@ function longitudeAtEastOffset(latitudeDegrees, longitudeDegrees, eastMeters) {
 }
 
 function quaternionFromHeadingPitchRoll(headingDegrees, pitchDegrees, rollDegrees) {
+	// 与 DIS 参考实现一致（CesiumDISStateConverter::MakeEastSouthUpRotation）：
+	// 相机相对本地 ESU（东-南-上）坐标系的姿态四元数，等价于
+	// UE FRotator(Pitch, Yaw = heading - 90, Roll).Quaternion()。
+	// heading 0 = 正北，顺时针为正；pitch 上正下负；roll 绕前向轴。
 	const radians = Math.PI / 180;
-	const halfYaw = (90 - headingDegrees) * radians / 2;
+	const halfYaw = (headingDegrees - 90) * radians / 2;
 	const halfPitch = pitchDegrees * radians / 2;
 	const halfRoll = rollDegrees * radians / 2;
-	const cy = Math.cos(halfYaw);
-	const sy = Math.sin(halfYaw);
-	const cp = Math.cos(halfPitch);
-	const sp = Math.sin(halfPitch);
-	const cr = Math.cos(halfRoll);
-	const sr = Math.sin(halfRoll);
+	const cy = Math.cos(halfYaw), sy = Math.sin(halfYaw);
+	const cp = Math.cos(halfPitch), sp = Math.sin(halfPitch);
+	const cr = Math.cos(halfRoll), sr = Math.sin(halfRoll);
 
 	return {
-		w: cy * cp * cr + sy * sp * sr,
-		x: cy * cp * sr - sy * sp * cr,
-		y: cy * sp * cr + sy * cp * sr,
-		z: sy * cp * cr - cy * sp * sr,
+		w: cr * cp * cy + sr * sp * sy,
+		x: cr * sp * sy - sr * cp * cy,
+		y: -cr * sp * cy - sr * cp * sy,
+		z: cr * cp * sy - sr * sp * cy,
 	};
 }
 
@@ -138,15 +139,17 @@ function createCaptureLoop(options, dependencies) {
 		async runOnce() {
 			const body = buildCaptureBody(options, index);
 			let response;
+			const startTime = Date.now();
 			try {
 				response = await dependencies.request(options.url, body);
 			} catch (error) {
 				dependencies.error(error.message || String(error));
 				return false;
 			}
+			const elapsedMs = Date.now() - startTime;
 
 			if (response.statusCode !== 200) {
-				dependencies.error(`HTTP ${response.statusCode}: ${response.body.toString('utf8')}`);
+				dependencies.error(`HTTP ${response.statusCode} (${elapsedMs}ms): ${response.body.toString('utf8')}`);
 				return false;
 			}
 
@@ -154,7 +157,7 @@ function createCaptureLoop(options, dependencies) {
 			const extension = extensionFor(options.format, response.headers['content-type']);
 			const filePath = path.join(options.out, `capture_${stamp}_${index}.${extension}`);
 			dependencies.writeFile(filePath, response.body);
-			dependencies.log(`Saved ${filePath} (${response.body.length} bytes)`);
+			dependencies.log(`Saved ${filePath} (${response.body.length} bytes, ${elapsedMs}ms)`);
 			index += 1;
 			return true;
 		},
@@ -164,7 +167,7 @@ function createCaptureLoop(options, dependencies) {
 function printHelp() {
 	console.log(`Periodically capture the running Cesium DIS camera service.
 
-Defaults: Taipei (25.0330, 121.5654), 3000m, heading 90, pitch -60;
+Defaults: Taipei (25.0330, 121.5654), 10000m, heading 0, pitch -90 (nadir);
 each successful capture moves 500m east and saves PNG files every 5 seconds.
 
 Options:
@@ -172,8 +175,8 @@ Options:
   --interval <seconds> Delay after each completed request (default 5)
   --lat --lon --alt    Start location in degrees / ellipsoid metres
   --step-east <metres> Eastward movement after each saved image (default 500)
-  --heading <degrees>  Heading clockwise from north (default 90)
-  --pitch <degrees>    Downward/upward pitch (default -60)
+  --heading <degrees>  Heading clockwise from north (default 0)
+  --pitch <degrees>    Downward/upward pitch (default -90, straight down)
   --roll <degrees>     Camera roll (default 0)
   --format png|jpeg    Image format (default png)
   --out <directory>    Output directory (default tools/camrea-output)

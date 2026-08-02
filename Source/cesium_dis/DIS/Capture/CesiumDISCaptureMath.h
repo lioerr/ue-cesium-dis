@@ -26,11 +26,14 @@ struct FCesiumDISCaptureMath
 	static FVector EnuVectorToEsu(const FVector& Enu);
 
 	/**
-	 * 将 ENU 坐标系下的四元数转换为 ESU 坐标系下的旋转器
-	 * @param CamToEnu - 相机相对于 ENU 的姿态四元数
-	 * @return 返回 ESU 坐标系下的旋转器
+	 * 将相机相对本地 ESU（东-南-上）坐标系的姿态四元数转换为 UE 旋转器。
+	 * 约定与 DIS 参考实现一致（见 CesiumDISStateConverter::MakeEastSouthUpRotation）：
+	 * 客户端发送 FRotator(Pitch, heading - 90, Roll).Quaternion()，
+	 * 其中 heading 0 = 正北且顺时针为正，pitch 上正下负。
+	 * @param CamToEsu - 相机相对于 ESU 的姿态四元数（UE 轴约定：X=前、Y=右、Z=上）
+	 * @return 可直接用于 UCesiumGlobeAnchorComponent::SetEastSouthUpRotation 的旋转器
 	 */
-	static FRotator EnuQuatToEsuRotator(const FQuat& CamToEnu);
+	static FRotator EsuQuatToRotator(const FQuat& CamToEsu);
 
 	/**
 	 * 将请求与默认值合并，并验证参数有效性
